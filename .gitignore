@@ -1,0 +1,22 @@
+# залежності
+node_modules/
+
+# Expo і збірки
+.expo/
+dist/
+web-build/
+android/
+ios/
+
+# секрети
+.env
+.env.*
+!.env.example
+
+# налаштування IDE
+.idea/
+
+# системне
+.DS_Store
+Thumbs.db
+*.log

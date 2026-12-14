@@ -1,0 +1,259 @@
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInRight } from 'react-native-reanimated';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { isAiConfigured } from '@fill/ai';
+
+import { Button3D } from '@/components/ui/button-3d';
+import { Fonts, Radius, Spacing } from '@/constants/theme';
+import { markOnboardingDone } from '@/features/onboarding/onboarding-storage';
+import { loadAiSettings } from '@/features/settings/ai-settings-storage';
+import { useTheme } from '@/hooks/use-theme';
+import { tapHaptic } from '@/lib/haptics';
+
+type Slide = {
+    emoji: string;
+    title: string;
+    text: string;
+    /** Приклади фраз, які можна написати Fill. */
+    examples?: string[];
+};
+
+const SLIDES: Slide[] = [
+    {
+        emoji: '👋',
+        title: 'Привіт, я Fill',
+        text: 'Твій особистий помічник: допомагаю спланувати день, нагадую про важливе і сам підказую, коли щось варто зробити.',
+    },
+    {
+        emoji: '💬',
+        title: 'Просто напиши',
+        text: 'Не треба шукати потрібну кнопку. Пиши як другу, а задачі, нагадування й події я оформлю сам.',
+        examples: ['Нагадай о 18:00 купити хліб', 'Що в мене завтра?', 'Перенеси зустріч на п’ятницю'],
+    },
+    {
+        emoji: '🔒',
+        title: 'Усе під твоїм контролем',
+        text: 'Ключ ШІ зберігається лише на цьому пристрої. До календаря та інших даних я отримую доступ, тільки коли ти дозволиш. Будь-яку мою ініціативу можна вимкнути, навіть просто попросивши в чаті.',
+    },
+    {
+        emoji: '🤖',
+        title: 'Підключи ШІ',
+        text: 'Я працюю з Claude, OpenAI, Gemini, OpenRouter або локальною Ollama. Потрібен лише ключ API, це займе хвилину.',
+    },
+];
+
+/** Знайомство з Fill під час першого запуску. */
+export default function OnboardingScreen() {
+    const theme = useTheme();
+    const [step, setStep] = useState(0);
+    const [aiReady, setAiReady] = useState(false);
+    const [isLeaving, setIsLeaving] = useState(false);
+
+    // Якщо ШІ вже налаштовано, на останній картці просто переходимо в чат.
+    useEffect(() => {
+        let active = true;
+        loadAiSettings()
+            .then((settings) => {
+                if (active) setAiReady(isAiConfigured(settings));
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, []);
+
+    const slide = SLIDES[step];
+    const isLast = step === SLIDES.length - 1;
+
+    const finish = async (openSettings: boolean) => {
+        if (isLeaving) return;
+        setIsLeaving(true);
+        await markOnboardingDone().catch(() => {});
+        router.replace('/');
+        if (openSettings) router.push('/settings');
+    };
+
+    const next = () => {
+        if (isLast) void finish(!aiReady);
+        else setStep((s) => s + 1);
+    };
+
+    return (
+        <SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]}>
+            <View style={styles.content}>
+                <View style={styles.topRow}>
+                    <View style={styles.dots}>
+                        {SLIDES.map((s, index) => (
+                            <View
+                                key={s.title}
+                                style={[
+                                    styles.dot,
+                                    {
+                                        width: index === step ? 24 : 8,
+                                        backgroundColor: index <= step ? theme.accent : theme.border,
+                                    },
+                                ]}
+                            />
+                        ))}
+                    </View>
+                    {isLast ? undefined : (
+                        <Pressable
+                            accessibilityRole="button"
+                            hitSlop={12}
+                            onPress={() => {
+                                tapHaptic();
+                                setStep(SLIDES.length - 1);
+                            }}>
+                            <Text style={[styles.skip, { color: theme.textSecondary }]}>Пропустити</Text>
+                        </Pressable>
+                    )}
+                </View>
+
+                <ScrollView contentContainerStyle={styles.slideScroll} showsVerticalScrollIndicator={false}>
+                    <Animated.View
+                        key={step}
+                        entering={FadeInRight.duration(260)}
+                        style={styles.slide}>
+                        <View style={[styles.badge, { backgroundColor: theme.accentSoft, borderColor: theme.border }]}>
+                            <Text style={styles.emoji}>{slide.emoji}</Text>
+                        </View>
+                        <Text style={[styles.title, { color: theme.text }]}>{slide.title}</Text>
+                        <Text style={[styles.text, { color: theme.textSecondary }]}>{slide.text}</Text>
+                        {slide.examples ? (
+                            <View style={styles.examples}>
+                                {slide.examples.map((example) => (
+                                    <View
+                                        key={example}
+                                        style={[
+                                            styles.example,
+                                            { backgroundColor: theme.accent, borderBottomColor: theme.accentShadow },
+                                        ]}>
+                                        <Text style={[styles.exampleText, { color: theme.onAccent }]}>{example}</Text>
+                                    </View>
+                                ))}
+                            </View>
+                        ) : undefined}
+                    </Animated.View>
+                </ScrollView>
+
+                <View style={styles.buttons}>
+                    <Button3D
+                        title={isLast ? (aiReady ? 'Почати' : 'Налаштувати ШІ') : 'Далі'}
+                        variant={isLast ? 'highlight' : 'primary'}
+                        loading={isLeaving}
+                        onPress={next}
+                    />
+                    {isLast && !aiReady ? (
+                        <Button3D
+                            title="Пізніше"
+                            variant="secondary"
+                            disabled={isLeaving}
+                            onPress={() => void finish(false)}
+                        />
+                    ) : undefined}
+                    {step > 0 && !isLast ? (
+                        <Pressable
+                            accessibilityRole="button"
+                            hitSlop={8}
+                            onPress={() => setStep((s) => s - 1)}
+                            style={styles.back}>
+                            <Text style={[styles.skip, { color: theme.textSecondary }]}>Назад</Text>
+                        </Pressable>
+                    ) : undefined}
+                </View>
+            </View>
+        </SafeAreaView>
+    );
+}
+
+const styles = StyleSheet.create({
+    screen: {
+        flex: 1,
+    },
+    content: {
+        flex: 1,
+        width: '100%',
+        maxWidth: 520,
+        alignSelf: 'center',
+        paddingHorizontal: Spacing.four,
+        paddingBottom: Spacing.three,
+    },
+    topRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        minHeight: 44,
+    },
+    dots: {
+        flexDirection: 'row',
+        gap: 6,
+    },
+    dot: {
+        height: 8,
+        borderRadius: 4,
+    },
+    skip: {
+        fontFamily: Fonts.bold,
+        fontSize: 15,
+    },
+    slideScroll: {
+        flexGrow: 1,
+        justifyContent: 'center',
+        paddingVertical: Spacing.four,
+    },
+    slide: {
+        alignItems: 'center',
+        gap: Spacing.three,
+    },
+    badge: {
+        width: 128,
+        height: 128,
+        borderRadius: 64,
+        borderWidth: 1.5,
+        borderBottomWidth: 5,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: Spacing.two,
+    },
+    emoji: {
+        fontSize: 60,
+    },
+    title: {
+        fontFamily: Fonts.extrabold,
+        fontSize: 28,
+        textAlign: 'center',
+    },
+    text: {
+        fontFamily: Fonts.regular,
+        fontSize: 17,
+        lineHeight: 25,
+        textAlign: 'center',
+    },
+    examples: {
+        alignSelf: 'stretch',
+        alignItems: 'flex-end',
+        gap: Spacing.two,
+        marginTop: Spacing.two,
+    },
+    example: {
+        paddingHorizontal: Spacing.three,
+        paddingVertical: Spacing.two + 2,
+        borderRadius: Radius.lg,
+        borderBottomRightRadius: Radius.sm,
+        borderBottomWidth: 3,
+    },
+    exampleText: {
+        fontFamily: Fonts.semibold,
+        fontSize: 15,
+    },
+    buttons: {
+        gap: Spacing.two,
+    },
+    back: {
+        alignSelf: 'center',
+        paddingVertical: Spacing.two,
+    },
+});
