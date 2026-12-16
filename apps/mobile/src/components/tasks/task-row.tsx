@@ -8,7 +8,7 @@ import Animated, {
     withTiming,
 } from 'react-native-reanimated';
 
-import { Icon } from '@/components/ui/icon';
+import { Icon, type IconName } from '@/components/ui/icon';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
 import type { Task } from '@/features/tasks/tasks-repo';
 import { useTheme } from '@/hooks/use-theme';
@@ -18,10 +18,13 @@ import { usePopIn } from '@/lib/motion';
 /** Скільки показуємо анімацію галочки, перш ніж задача переїде в інший розділ. */
 const CHECK_ANIMATION_MS = 350;
 
+/** Рядок підпису під задачею: іконка і текст, наприклад час нагадування. */
+export type CaptionLine = { icon: IconName; text: string };
+
 type Props = {
     task: Task;
-    /** Підпис під назвою, наприклад дата. */
-    caption?: string;
+    /** Підпис під назвою: дата, нагадування, ціль. */
+    caption?: CaptionLine[];
     disabled: boolean;
     onToggle: (task: Task) => void;
     /** Довге натискання: вікно задачі (перенести, нагадування, видалити). */
@@ -107,9 +110,14 @@ export function TaskRow({ task, caption, disabled, onToggle, onOpen }: Props) {
                         ]}>
                         {task.title}
                     </Text>
-                    {caption ? (
-                        <Text style={[styles.caption, { color: theme.textSecondary }]}>{caption}</Text>
-                    ) : undefined}
+                    {caption?.map((line) => (
+                        <View key={line.icon} style={styles.captionLine}>
+                            <Icon name={line.icon} size={13} weight="semibold" color={theme.textSecondary} />
+                            <Text style={[styles.caption, styles.captionText, { color: theme.textSecondary }]}>
+                                {line.text}
+                            </Text>
+                        </View>
+                    ))}
                     {task.notes && !isDone ? (
                         <Text style={[styles.caption, { color: theme.textSecondary }]} numberOfLines={2}>
                             {task.notes}
@@ -155,5 +163,13 @@ const styles = StyleSheet.create({
     caption: {
         fontFamily: Fonts.regular,
         fontSize: 13,
+    },
+    captionLine: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: Spacing.one,
+    },
+    captionText: {
+        flexShrink: 1,
     },
 });

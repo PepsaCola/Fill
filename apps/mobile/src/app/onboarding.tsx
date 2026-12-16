@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { isAiConfigured } from '@fill/ai';
 
 import { Button3D } from '@/components/ui/button-3d';
+import { Icon, type IconName } from '@/components/ui/icon';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
 import { markOnboardingDone } from '@/features/onboarding/onboarding-storage';
 import { loadAiSettings } from '@/features/settings/ai-settings-storage';
@@ -14,7 +15,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { tapHaptic } from '@/lib/haptics';
 
 type Slide = {
-    emoji: string;
+    icon: IconName;
     title: string;
     text: string;
     /** Приклади фраз, які можна написати Fill. */
@@ -23,23 +24,23 @@ type Slide = {
 
 const SLIDES: Slide[] = [
     {
-        emoji: '👋',
+        icon: 'wave',
         title: 'Привіт, я Fill',
         text: 'Твій особистий помічник: допомагаю спланувати день, нагадую про важливе і сам підказую, коли щось варто зробити.',
     },
     {
-        emoji: '💬',
+        icon: 'chat',
         title: 'Просто напиши',
         text: 'Не треба шукати потрібну кнопку. Пиши як другу, а задачі, нагадування й події я оформлю сам.',
         examples: ['Нагадай о 18:00 купити хліб', 'Що в мене завтра?', 'Перенеси зустріч на п’ятницю'],
     },
     {
-        emoji: '🔒',
+        icon: 'lock',
         title: 'Усе під твоїм контролем',
         text: 'Ключ ШІ зберігається лише на цьому пристрої. До календаря та інших даних я отримую доступ, тільки коли ти дозволиш. Будь-яку мою ініціативу можна вимкнути, навіть просто попросивши в чаті.',
     },
     {
-        emoji: '🤖',
+        icon: 'ai',
         title: 'Підключи ШІ',
         text: 'Я працюю з Claude, OpenAI, Gemini, OpenRouter або локальною Ollama. Потрібен лише ключ API, це займе хвилину.',
     },
@@ -118,7 +119,7 @@ export default function OnboardingScreen() {
                         entering={FadeInRight.duration(260)}
                         style={styles.slide}>
                         <View style={[styles.badge, { backgroundColor: theme.accentSoft, borderColor: theme.border }]}>
-                            <Text style={styles.emoji}>{slide.emoji}</Text>
+                            <Icon name={slide.icon} size={56} weight="medium" color={theme.accent} />
                         </View>
                         <Text style={[styles.title, { color: theme.text }]}>{slide.title}</Text>
                         <Text style={[styles.text, { color: theme.textSecondary }]}>{slide.text}</Text>
@@ -217,9 +218,6 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         marginBottom: Spacing.two,
-    },
-    emoji: {
-        fontSize: 60,
     },
     title: {
         fontFamily: Fonts.extrabold,

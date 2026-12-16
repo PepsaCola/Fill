@@ -2,19 +2,20 @@ import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { settingsText } from '@/components/settings/settings-section';
+import { BadgePicker } from '@/components/ui/badge-picker';
 import { BottomSheet, SheetButtons } from '@/components/ui/bottom-sheet';
 import { Button3D } from '@/components/ui/button-3d';
-import { EmojiPicker } from '@/components/ui/emoji-picker';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
+import { type BadgeKey, EXPENSE_BADGES, INCOME_BADGES, toBadge } from '@/features/badges/badges';
 import { type EntryKind, parseMoney } from '@/features/money/money-format';
 import { type CategoryDraft, MAX_CATEGORY_TITLE, type MoneyCategory } from '@/features/money/money-repo';
 import { useTheme } from '@/hooks/use-theme';
 import { warningHaptic } from '@/lib/haptics';
 
 // Значки на вибір для витрат і доходів.
-const PRESETS: Record<EntryKind, string[]> = {
-    expense: ['🛒', '🍽️', '☕', '🚌', '⛽', '🏠', '💡', '📱', '💊', '🐾', '🎮', '✈️', '📚', '💄'],
-    income: ['💼', '💻', '🎁', '💰', '📈', '🏦', '🤝', '🧾'],
+const PRESETS: Record<EntryKind, BadgeKey[]> = {
+    expense: EXPENSE_BADGES,
+    income: INCOME_BADGES,
 };
 
 type Props = {
@@ -41,7 +42,8 @@ export function CategorySheet({ visible, kind, category, onSave, onArchive, onCl
 function CategoryBody({ kind, category, onSave, onArchive, onClose }: Omit<Props, 'visible'>) {
     const theme = useTheme();
     const presets = PRESETS[kind];
-    const [emoji, setEmoji] = useState(category?.emoji ?? presets[0]);
+    // Значок — ключ іконки; старий емодзі перекладаємо на найближчу іконку.
+    const [emoji, setEmoji] = useState<string>(category ? toBadge(category.emoji) : presets[0]);
     const [name, setName] = useState(category?.title ?? '');
     // Ліміт на місяць як текст у гривнях; порожньо — без ліміту.
     const [budgetText, setBudgetText] = useState(
@@ -66,7 +68,7 @@ function CategoryBody({ kind, category, onSave, onArchive, onClose }: Omit<Props
 
     return (
         <>
-            <EmojiPicker presets={presets} value={emoji} onChange={setEmoji} />
+            <BadgePicker options={presets} value={emoji} onChange={setEmoji} />
 
             <TextInput
                 value={name}

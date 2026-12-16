@@ -63,7 +63,7 @@ export function describeInitiatives(morning: MorningSettings, streak: StreakRemi
     return `Ініціативи Fill (що ти робиш сам, без запиту):
 • огляд дня (morning_digest): ${digest}. Це сповіщення у вибраний час і короткий план на день у чаті.
 • нагадування про серію (streak_reminder): ${reminder}. Це вечірнє сповіщення, якщо за день нічого не записано для цілей.
-Якщо користувач просить вимкнути, увімкнути чи перенести ініціативу, виклич інструмент ${UPDATE_INITIATIVE_TOOL.name}. Те саме можна зробити в ⚙︎ → Ініціативи Fill. Якщо в користувача є цілі, а нагадування про серію вимкнене, можеш один раз запропонувати його ввімкнути.`;
+Якщо користувач просить вимкнути, увімкнути чи перенести ініціативу, виклич інструмент ${UPDATE_INITIATIVE_TOOL.name}. Те саме можна зробити в Налаштуваннях → Ініціативи Fill. Якщо в користувача є цілі, а нагадування про серію вимкнене, можеш один раз запропонувати його ввімкнути.`;
 }
 
 async function applyMorning(
@@ -76,19 +76,19 @@ async function applyMorning(
         // Увімкнули з чату: сьогоднішній огляд не показуємо, перший буде вже за розкладом.
         if (enabled) patch.lastDigestDate = localDateKey(new Date());
     }
-    if (Object.keys(patch).length === 0) return '⚠︎ Не зрозумів, що саме змінити в огляді дня.';
+    if (Object.keys(patch).length === 0) return 'Не зрозумів, що саме змінити в огляді дня.';
 
     try {
         const next = await updateMorningSettings(patch);
         const notification = await syncMorningNotification(next);
-        if (!next.enabled) return '⚙︎ Огляд дня вимкнено.';
+        if (!next.enabled) return 'Огляд дня вимкнено.';
 
-        const base = `⚙︎ Огляд дня увімкнено: щодня о ${formatClock(next.hour, next.minute)}.`;
+        const base = `Огляд дня увімкнено: щодня о ${formatClock(next.hour, next.minute)}.`;
         return notification === 'denied'
             ? `${base} Сповіщення заборонені в налаштуваннях iPhone, тому огляд з’являтиметься лише в чаті.`
             : base;
     } catch {
-        return '⚠︎ Не вдалося змінити налаштування огляду дня.';
+        return 'Не вдалося змінити налаштування огляду дня.';
     }
 }
 
@@ -98,21 +98,21 @@ async function applyStreak(
 ): Promise<string> {
     const patch: Partial<StreakReminderSettings> = { ...clock };
     if (enabled !== undefined) patch.enabled = enabled;
-    if (Object.keys(patch).length === 0) return '⚠︎ Не зрозумів, що саме змінити в нагадуванні про серію.';
+    if (Object.keys(patch).length === 0) return 'Не зрозумів, що саме змінити в нагадуванні про серію.';
 
     try {
         const next = await updateStreakReminderSettings(patch);
         if (next.enabled) await ensureNotificationPermission();
         const result = await syncStreakReminder();
-        if (!next.enabled) return '⚙︎ Нагадування про серію вимкнено.';
+        if (!next.enabled) return 'Нагадування про серію вимкнено.';
 
-        const base = `⚙︎ Нагадування про серію увімкнено: о ${formatClock(next.hour, next.minute)}, якщо за день нічого не записано.`;
+        const base = `Нагадування про серію увімкнено: о ${formatClock(next.hour, next.minute)}, якщо за день нічого не записано.`;
         if (result === 'denied') return `${base} Але сповіщення заборонені в налаштуваннях iPhone, тому воно не прийде.`;
         if (result === 'unsupported') return `${base} У браузері сповіщень немає: воно працює в застосунку на телефоні.`;
         if (result === 'no-goals') return `${base} Почне приходити, щойно з’явиться перша ціль.`;
         return base;
     } catch {
-        return '⚠︎ Не вдалося змінити нагадування про серію.';
+        return 'Не вдалося змінити нагадування про серію.';
     }
 }
 
@@ -123,11 +123,11 @@ async function applyStreak(
 export async function applyInitiativeCall(input: Record<string, unknown>): Promise<string> {
     const clock = parseClock(input.time);
     if (input.time !== undefined && !clock) {
-        return '⚠︎ Не зрозумів час. Напиши його у форматі 07:30.';
+        return 'Не зрозумів час. Напиши його у форматі 07:30.';
     }
     const enabled = typeof input.enabled === 'boolean' ? input.enabled : undefined;
 
     if (input.initiative === 'morning_digest') return applyMorning(enabled, clock);
     if (input.initiative === 'streak_reminder') return applyStreak(enabled, clock);
-    return '⚠︎ Такої ініціативи поки немає.';
+    return 'Такої ініціативи поки немає.';
 }

@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
+import { Icon, type IconName } from '@/components/ui/icon';
 import { Depth, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { tapHaptic } from '@/lib/haptics';
 
 type SectionProps = {
-    icon: string;
+    icon: IconName;
     title: string;
     /** Коротке пояснення під заголовком. */
     description?: string;
@@ -20,7 +21,7 @@ export function SettingsSection({ icon, title, description, children }: SectionP
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <View style={styles.header}>
                 <View style={[styles.badge, { backgroundColor: theme.accentSoft }]}>
-                    <Text style={styles.badgeIcon}>{icon}</Text>
+                    <Icon name={icon} size={20} weight="semibold" color={theme.accent} />
                 </View>
                 <View style={styles.headerText}>
                     <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
@@ -68,12 +69,14 @@ export function ToggleRow({ title, hint, value, disabled = false, onChange }: To
 
 type ChipProps = {
     label: string;
+    /** Іконка перед підписом. */
+    icon?: IconName;
     selected: boolean;
     onPress: () => void;
 };
 
 /** Вибір з кількох варіантів: вибраний чіп фіолетовий і «об'ємний». */
-export function Chip({ label, selected, onPress }: ChipProps) {
+export function Chip({ label, icon, selected, onPress }: ChipProps) {
     const theme = useTheme();
     return (
         <Pressable
@@ -92,6 +95,9 @@ export function Chip({ label, selected, onPress }: ChipProps) {
                     transform: [{ translateY: pressed ? 2 : 0 }],
                 },
             ]}>
+            {icon ? (
+                <Icon name={icon} size={15} weight="semibold" color={selected ? theme.onAccent : theme.accent} />
+            ) : undefined}
             <Text style={[styles.chipText, { color: selected ? theme.onAccent : theme.text }]}>{label}</Text>
         </Pressable>
     );
@@ -154,9 +160,6 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    badgeIcon: {
-        fontSize: 20,
-    },
     headerText: {
         flex: 1,
         gap: 2,
@@ -180,6 +183,9 @@ const styles = StyleSheet.create({
         fontSize: 16,
     },
     chip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
         paddingHorizontal: Spacing.three,
         paddingVertical: Spacing.two,
         borderRadius: Radius.lg,

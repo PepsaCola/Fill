@@ -30,7 +30,7 @@ export type PermissionResult = 'granted' | 'denied' | 'unsupported';
 export async function setupTaskReminders(): Promise<void> {
     if (Platform.OS === 'web') return;
     await Notifications.setNotificationCategoryAsync(CATEGORY_ID, [
-        { identifier: ACTION_DONE, buttonTitle: '✓ Виконано', options: { opensAppToForeground: true } },
+        { identifier: ACTION_DONE, buttonTitle: 'Виконано', options: { opensAppToForeground: true } },
         { identifier: ACTION_SNOOZE, buttonTitle: 'Через годину', options: { opensAppToForeground: true } },
     ]);
 }
@@ -52,7 +52,7 @@ function reminderContent(task: Task): Notifications.NotificationContentInput {
             ? `Нагадування ${describeRepeat(task.repeat, task.remindAt)}`
             : 'Нагадування від Fill');
     return {
-        title: `⏰ ${task.title}`,
+        title: task.title,
         body,
         sound: true,
         categoryIdentifier: CATEGORY_ID,

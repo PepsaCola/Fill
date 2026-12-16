@@ -73,8 +73,8 @@ function EditBody({ task, goals, onSave, onDelete, onClose }: Omit<Props, 'task'
             {task.repeat && task.remindAt !== null ? (
                 <Text style={[styles.note, { color: theme.textSecondary }]}>
                     {schedule.clock
-                        ? `🔁 Повторюється ${describeRepeat(task.repeat, task.remindAt)}. Змінити повтор можна в чаті.`
-                        : '🔁 Без нагадування повтор вимкнеться.'}
+                        ? `Повторюється ${describeRepeat(task.repeat, task.remindAt)}. Змінити повтор можна в чаті.`
+                        : 'Без нагадування повтор вимкнеться.'}
                 </Text>
             ) : undefined}
 

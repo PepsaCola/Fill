@@ -19,6 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AiError, type AiSettings, getProvider, isAiConfigured } from '@fill/ai';
 
+import { type ChatChanges, ChatListSheet } from '@/components/chat/chat-list-sheet';
 import type { EventDecision } from '@/components/chat/event-card';
 import { ChatInput } from '@/components/chat/chat-input';
 import { MessageBubble } from '@/components/chat/message-bubble';
@@ -31,13 +32,25 @@ import {
     type EventProposalStatus,
     proposalAction,
 } from '@/features/calendar/event-proposal';
-import { confirmAction } from '@/features/chat/confirm';
-import { type FillReply, getFillReply } from '@/features/chat/fill-reply';
 import {
-    clearChatHistory,
-    loadChatHistory,
-    saveChatHistory,
-} from '@/features/chat/history-storage';
+    type ChatSection,
+    type ChatSummary,
+    createChat,
+    createSection,
+    deleteChat,
+    deleteEmptyChats,
+    deleteSection,
+    listChats,
+    listSections,
+    loadChatMessages,
+    moveChat,
+    openCurrentChat,
+    renameChat,
+    renameSection,
+    saveChatMessages,
+    setCurrentChat,
+} from '@/features/chat/chat-repo';
+import { type FillReply, getFillReply } from '@/features/chat/fill-reply';
 import { createMessage, greetingMessage } from '@/features/chat/messages';
 import type { ChatMessage } from '@/features/chat/types';
 import { getMorningDigest, isDigestDue } from '@/features/proactive/morning-digest';
@@ -84,6 +97,8 @@ export default function ChatScreen() {
     const { width } = useWindowDimensions();
     // На широкому екрані налаштування є в бічній панелі.
     const wide = width >= WideBreakpoint;
+    // Який чат відкрито; null — базу не вдалося відкрити, і розмова живе лише в пам'яті.
+    const [chatId, setChatId] = useState<number | null>(null);
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [isLoaded, setIsLoaded] = useState(false);
     const [isThinking, setIsThinking] = useState(false);
@@ -94,27 +109,38 @@ export default function ChatScreen() {
     // Скільки останніх повідомлень показано; старіші дочитуються під час гортання вгору.
     const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
     const [showScrollButton, setShowScrollButton] = useState(false);
+    // Вікно зі списком чатів, самі чати й секції для нього.
+    const [chatsOpen, setChatsOpen] = useState(false);
+    const [chats, setChats] = useState<ChatSummary[]>([]);
+    const [sections, setSections] = useState<ChatSection[]>([]);
 
-    // Під час запуску відновлюємо збережену розмову.
+    // Під час запуску відкриваємо чат, у якому були востаннє.
     useEffect(() => {
         let active = true;
-        loadChatHistory().then((history) => {
-            if (!active) return;
-            setMessages(history ?? [greetingMessage()]);
-            setIsLoaded(true);
-        });
+        openCurrentChat()
+            .then((chat) => {
+                if (!active) return;
+                setChatId(chat.id);
+                setMessages(chat.messages.length > 0 ? chat.messages : [greetingMessage()]);
+            })
+            .catch(() => {
+                if (active) setMessages([greetingMessage()]);
+            })
+            .finally(() => {
+                if (active) setIsLoaded(true);
+            });
         return () => {
             active = false;
         };
     }, []);
 
-    // Після кожної зміни зберігаємо розмову на пристрої.
+    // Після кожної зміни зберігаємо нові й змінені повідомлення в базу.
     useEffect(() => {
-        if (!isLoaded) return;
-        saveChatHistory(messages).catch(() => {
+        if (!isLoaded || chatId === null) return;
+        saveChatMessages(chatId, messages).catch(() => {
             // Не вдалося зберегти: розмова лишається в пам'яті, спробуємо при наступній зміні.
         });
-    }, [messages, isLoaded]);
+    }, [messages, chatId, isLoaded]);
 
     // Огляд дня: якщо він увімкнений, сьогодні його ще не було і вибраний час уже настав.
     const runDigestIfDue = useCallback(async () => {
@@ -232,17 +258,115 @@ export default function ChatScreen() {
         }
     }
 
-    async function handleNewChat() {
-        const confirmed = await confirmAction({
-            title: 'Почати новий чат?',
-            message: 'Поточна розмова буде видалена з цього пристрою.',
-            confirmText: 'Почати новий',
-        });
-        if (!confirmed) return;
-        await clearChatHistory().catch(() => {});
-        setMessages([greetingMessage()]);
+    /** Показує чат: його повідомлення або привітання, якщо він порожній. */
+    function showChat(id: number | null, chatMessages: ChatMessage[]) {
+        setChatId(id);
+        setMessages(chatMessages.length > 0 ? chatMessages : [greetingMessage()]);
         setVisibleCount(PAGE_SIZE);
         setShowScrollButton(false);
+    }
+
+    /** Створює порожній чат і відкриває його. */
+    async function startFreshChat() {
+        let id: number | null = null;
+        try {
+            id = await createChat();
+            await setCurrentChat(id);
+        } catch {
+            // Базу не вдалося відкрити: новий чат житиме лише в пам'яті.
+        }
+        showChat(id, []);
+    }
+
+    // Новий чат: попередній лишається збереженим.
+    async function handleNewChat() {
+        setChatsOpen(false);
+        // У цьому чаті ще нічого не писали: він і так новий.
+        if (!messages.some((m) => m.role === 'user')) {
+            scrollToBottom();
+            return;
+        }
+        tapHaptic();
+        await startFreshChat();
+    }
+
+    async function refreshChats() {
+        try {
+            const [chatList, sectionList] = await Promise.all([listChats(), listSections()]);
+            setChats(chatList);
+            setSections(sectionList);
+        } catch {
+            setChats([]);
+            setSections([]);
+        }
+    }
+
+    async function openChatList() {
+        tapHaptic();
+        // Порожні чати, у яких нічого не написали, у списку не потрібні.
+        await deleteEmptyChats(chatId).catch(() => {});
+        await refreshChats();
+        setChatsOpen(true);
+    }
+
+    async function handleOpenChat(id: number) {
+        setChatsOpen(false);
+        if (id === chatId) return;
+        try {
+            const loaded = await loadChatMessages(id);
+            await setCurrentChat(id);
+            showChat(id, loaded);
+        } catch {
+            // Не вдалося відкрити: лишаємося в поточному чаті.
+        }
+    }
+
+    async function handleUpdateChat(id: number, changes: ChatChanges) {
+        try {
+            if (changes.title !== null) await renameChat(id, changes.title);
+            await moveChat(id, changes.sectionId);
+        } catch {
+            // Не вдалося зберегти: список покаже, як є насправді.
+        }
+        await refreshChats();
+    }
+
+    async function handleSaveSection(section: ChatSection | null, title: string) {
+        try {
+            if (section) await renameSection(section.id, title);
+            else await createSection(title);
+            successHaptic();
+        } catch {
+            // Не вдалося зберегти: список покаже, як є насправді.
+        }
+        await refreshChats();
+    }
+
+    async function handleDeleteSection(sectionId: number) {
+        await deleteSection(sectionId).catch(() => {});
+        await refreshChats();
+    }
+
+    async function handleDeleteChat(id: number) {
+        try {
+            await deleteChat(id);
+        } catch {
+            await refreshChats();
+            return;
+        }
+        // Видалили відкритий чат: переходимо в найсвіжіший з решти або в новий.
+        if (id === chatId) {
+            const rest = await listChats().catch(() => [] as ChatSummary[]);
+            const next = rest[0];
+            if (next) {
+                const loaded = await loadChatMessages(next.id).catch(() => [] as ChatMessage[]);
+                await setCurrentChat(next.id).catch(() => {});
+                showChat(next.id, loaded);
+            } else {
+                await startFreshChat();
+            }
+        }
+        await refreshChats();
     }
 
     // Кнопка «вниз» з'являється, коли користувач відгортав угору історію.
@@ -273,6 +397,18 @@ export default function ChatScreen() {
                                 {describeAi(aiSettings)}
                             </Text>
                         </View>
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Усі чати"
+                            hitSlop={12}
+                            disabled={isBusy}
+                            onPress={() => void openChatList()}
+                            style={({ pressed }) => [
+                                styles.headerButton,
+                                { backgroundColor: theme.surface, opacity: isBusy ? 0.4 : pressed ? 0.6 : 1 },
+                            ]}>
+                            <Icon name="chat" size={20} color={theme.accent} />
+                        </Pressable>
                         <Pressable
                             accessibilityRole="button"
                             accessibilityLabel="Новий чат"
@@ -368,6 +504,20 @@ export default function ChatScreen() {
                     <ChatInput onSend={handleSend} disabled={isBusy} />
                 </View>
             </KeyboardAvoidingView>
+
+            <ChatListSheet
+                visible={chatsOpen}
+                chats={chats}
+                sections={sections}
+                currentId={chatId}
+                onOpen={(id) => void handleOpenChat(id)}
+                onNew={() => void handleNewChat()}
+                onUpdateChat={(id, changes) => void handleUpdateChat(id, changes)}
+                onDeleteChat={(id) => void handleDeleteChat(id)}
+                onSaveSection={(section, title) => void handleSaveSection(section, title)}
+                onDeleteSection={(id) => void handleDeleteSection(id)}
+                onClose={() => setChatsOpen(false)}
+            />
         </SafeAreaView>
     );
 }

@@ -1,5 +1,6 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { Icon, type IconName } from '@/components/ui/icon';
 import { Depth, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { tapHaptic } from '@/lib/haptics';
@@ -8,6 +9,8 @@ export type Button3DVariant = 'primary' | 'highlight' | 'secondary' | 'danger';
 
 type Props = {
     title: string;
+    /** Іконка перед назвою. */
+    icon?: IconName;
     onPress: () => void;
     variant?: Button3DVariant;
     disabled?: boolean;
@@ -19,6 +22,7 @@ type Props = {
 /** «Об'ємна» кнопка стилю B: стоїть на тіні-підставці й опускається під пальцем. */
 export function Button3D({
                              title,
+                             icon,
                              onPress,
                              variant = 'primary',
                              disabled = false,
@@ -57,7 +61,10 @@ export function Button3D({
                     {loading ? (
                         <ActivityIndicator color={colors.text} />
                     ) : (
-                        <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+                        <View style={styles.content}>
+                            {icon ? <Icon name={icon} size={17} weight="semibold" color={colors.text} /> : undefined}
+                            <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+                        </View>
                     )}
                 </View>
             )}
@@ -80,6 +87,11 @@ const styles = StyleSheet.create({
         paddingHorizontal: Spacing.three,
         alignItems: 'center',
         justifyContent: 'center',
+    },
+    content: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: Spacing.two,
     },
     title: {
         fontFamily: Fonts.bold,

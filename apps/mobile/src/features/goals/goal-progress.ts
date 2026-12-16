@@ -44,39 +44,6 @@ export function currentPeriodWord(period: GoalPeriod): string {
     return period === 'day' ? 'сьогодні' : period === 'week' ? 'цього тижня' : 'цього місяця';
 }
 
-/**
- * Перший символ із того, що ввели: емодзі (навіть складене, як 👨‍💻 чи 🇺🇦) або будь-який знак.
- * Порожній рядок, якщо нічого не введено.
- */
-export function firstSymbol(text: string): string {
-    const trimmed = text.trim();
-    if (!trimmed) return '';
-    const Segmenter = (Intl as { Segmenter?: typeof Intl.Segmenter }).Segmenter;
-    if (Segmenter) {
-        const first = new Segmenter(undefined, { granularity: 'grapheme' }).segment(trimmed)[Symbol.iterator]().next();
-        if (!first.done) return first.value.segment;
-    }
-    // Без Segmenter беремо перший символ разом із модифікаторами й склейками емодзі.
-    const isFlagLetter = (char: string) => {
-        const code = char.codePointAt(0) ?? 0;
-        return code >= 0x1f1e6 && code <= 0x1f1ff;
-    };
-    const chars = Array.from(trimmed);
-    let symbol = chars[0];
-    for (let i = 1; i < chars.length; i += 1) {
-        const code = chars[i].codePointAt(0) ?? 0;
-        const joinsPrevious =
-            code === 0x200d ||
-            code === 0xfe0f ||
-            (code >= 0x1f3fb && code <= 0x1f3ff) ||
-            (i === 1 && isFlagLetter(chars[0]) && isFlagLetter(chars[1])) ||
-            chars[i - 1] === '\u200d';
-        if (!joinsPrevious) break;
-        symbol += chars[i];
-    }
-    return symbol;
-}
-
 /** Українська множина: 1 раз, 2 рази, 5 разів. */
 function plural(n: number, one: string, few: string, many: string): string {
     const lastTwo = n % 100;

@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Button3D } from '@/components/ui/button-3d';
+import { Icon, type IconName } from '@/components/ui/icon';
 import { Depth, Fonts, Radius, Spacing } from '@/constants/theme';
 import {
     type EventAction,
@@ -12,10 +13,10 @@ import { useTheme } from '@/hooks/use-theme';
 
 export type EventDecision = 'add' | 'cancel';
 
-const LABELS: Record<EventAction, { icon: string; caption: string; confirm: string; done: string }> = {
-    create: { icon: '📅', caption: 'Нова подія', confirm: 'Додати', done: 'Додано в календар' },
-    update: { icon: '✏️', caption: 'Зміна події', confirm: 'Змінити', done: 'Змінено в календарі' },
-    delete: { icon: '🗑', caption: 'Видалення події', confirm: 'Видалити', done: 'Видалено з календаря' },
+const LABELS: Record<EventAction, { icon: IconName; caption: string; confirm: string; done: string }> = {
+    create: { icon: 'calendar', caption: 'Нова подія', confirm: 'Додати', done: 'Додано в календар' },
+    update: { icon: 'edit', caption: 'Зміна події', confirm: 'Змінити', done: 'Змінено в календарі' },
+    delete: { icon: 'trash', caption: 'Видалення події', confirm: 'Видалити', done: 'Видалено з календаря' },
 };
 
 type Props = {
@@ -49,7 +50,7 @@ export function EventCard({ proposal, isBusy, canDecide, onDecision }: Props) {
             ]}>
             <View style={styles.header}>
                 <View style={[styles.badge, { backgroundColor: theme.accentSoft }]}>
-                    <Text style={styles.badgeIcon}>{labels.icon}</Text>
+                    <Icon name={labels.icon} size={15} weight="semibold" color={theme.accent} />
                 </View>
                 <Text style={[styles.caption, { color: theme.accent }]}>{labels.caption}</Text>
             </View>
@@ -64,17 +65,28 @@ export function EventCard({ proposal, isBusy, canDecide, onDecision }: Props) {
             <Text style={[styles.title, { color: theme.text }, action === 'delete' && styles.struck]}>
                 {proposal.title}
             </Text>
-            <Text style={[styles.detail, { color: theme.text }]}>🕐 {formatEventWhen(proposal)}</Text>
+            <View style={styles.detailRow}>
+                <Icon name="clock" size={16} color={theme.textSecondary} />
+                <Text style={[styles.detail, styles.detailText, { color: theme.text }]}>{formatEventWhen(proposal)}</Text>
+            </View>
             {proposal.location ? (
-                <Text style={[styles.detail, { color: theme.textSecondary }]}>📍 {proposal.location}</Text>
+                <View style={styles.detailRow}>
+                    <Icon name="location" size={16} color={theme.textSecondary} />
+                    <Text style={[styles.detail, styles.detailText, { color: theme.textSecondary }]}>
+                        {proposal.location}
+                    </Text>
+                </View>
             ) : undefined}
             {proposal.notes && action !== 'delete' ? (
                 <Text style={[styles.detail, { color: theme.textSecondary }]}>{proposal.notes}</Text>
             ) : undefined}
             {proposal.recurring && isPending ? (
-                <Text style={[styles.note, { color: theme.textSecondary }]}>
-                    🔁 Повторювана подія: {action === 'delete' ? 'видалиться' : 'зміниться'} лише цей раз.
-                </Text>
+                <View style={styles.detailRow}>
+                    <Icon name="repeat" size={14} color={theme.textSecondary} />
+                    <Text style={[styles.note, styles.detailText, { color: theme.textSecondary }]}>
+                        Повторювана подія: {action === 'delete' ? 'видалиться' : 'зміниться'} лише цей раз.
+                    </Text>
+                </View>
             ) : undefined}
 
             {isPending ? (
@@ -101,8 +113,9 @@ export function EventCard({ proposal, isBusy, canDecide, onDecision }: Props) {
                         styles.status,
                         { backgroundColor: isDone ? theme.accentSoft : theme.surface },
                     ]}>
+                    {isDone ? <Icon name="check" size={16} weight="bold" color={theme.success} /> : undefined}
                     <Text style={[styles.statusText, { color: isDone ? theme.success : theme.textSecondary }]}>
-                        {isDone ? `✓ ${labels.done}` : 'Скасовано'}
+                        {isDone ? labels.done : 'Скасовано'}
                     </Text>
                 </View>
             )}
@@ -133,9 +146,6 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    badgeIcon: {
-        fontSize: 15,
-    },
     caption: {
         fontFamily: Fonts.bold,
         fontSize: 13,
@@ -154,6 +164,14 @@ const styles = StyleSheet.create({
         fontSize: 15,
         lineHeight: 21,
     },
+    detailRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: Spacing.two,
+    },
+    detailText: {
+        flexShrink: 1,
+    },
     note: {
         fontFamily: Fonts.regular,
         fontSize: 13,
@@ -165,6 +183,9 @@ const styles = StyleSheet.create({
         marginTop: Spacing.two,
     },
     status: {
+        flexDirection: 'row',
+        justifyContent: 'center',
+        gap: Spacing.two,
         marginTop: Spacing.two,
         paddingVertical: Spacing.two,
         borderRadius: Radius.md,

@@ -43,7 +43,7 @@ export async function applyEventProposal(proposal: EventProposal): Promise<void>
         throw new Error('Змінювати календар можна лише в застосунку на телефоні.');
     }
     if (!(await isCalendarAccessible())) {
-        throw new Error('Немає доступу до календаря. Увімкни його в ⚙︎ → Доступи.');
+        throw new Error('Немає доступу до календаря. Увімкни його в Налаштуваннях → Доступи.');
     }
 
     const action = proposalAction(proposal);

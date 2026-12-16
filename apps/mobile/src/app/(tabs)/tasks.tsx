@@ -14,7 +14,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { describeGoalLink } from '@/components/tasks/goal-link';
 import { type TaskDraft, TaskComposer } from '@/components/tasks/task-composer';
 import { type TaskChange, TaskEditSheet } from '@/components/tasks/task-edit-sheet';
-import { TaskRow } from '@/components/tasks/task-row';
+import { type CaptionLine, TaskRow } from '@/components/tasks/task-row';
+import { Icon } from '@/components/ui/icon';
 import { Depth, Fonts, MaxContentWidth, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
 import { confirmAction } from '@/features/chat/confirm';
 import { type Goal, listGoals } from '@/features/goals/goals-repo';
@@ -44,19 +45,19 @@ type TaskSection = {
     showDate: boolean;
 };
 
-/** Підпис під задачею: дата, час нагадування, повтор і ціль. */
-function taskCaption(task: Task, showDate: boolean, goals: Goal[]): string | undefined {
+/** Підпис під задачею: дата, час нагадування, повтор і ціль, кожне з іконкою. */
+function taskCaption(task: Task, showDate: boolean, goals: Goal[]): CaptionLine[] | undefined {
     if (task.completedAt !== null) return undefined;
-    const parts: string[] = [];
+    const lines: CaptionLine[] = [];
     if (task.remindAt !== null) {
-        const repeat = task.repeat ? ` · 🔁 ${describeRepeat(task.repeat, task.remindAt)}` : '';
-        parts.push(`⏰ ${formatReminderWhen(task.remindAt)}${repeat}`);
+        lines.push({ icon: 'alarm', text: formatReminderWhen(task.remindAt) });
+        if (task.repeat) lines.push({ icon: 'repeat', text: describeRepeat(task.repeat, task.remindAt) });
     } else if (showDate && task.dueDate) {
-        parts.push(formatDayWeekday(task.dueDate));
+        lines.push({ icon: 'calendar', text: formatDayWeekday(task.dueDate) });
     }
     const goal = task.goalId !== null ? goals.find((g) => g.id === task.goalId) : undefined;
-    if (goal) parts.push(`🎯 ${describeGoalLink(goal, task.goalAmount)}`);
-    return parts.length > 0 ? parts.join('\n') : undefined;
+    if (goal) lines.push({ icon: 'goals', text: describeGoalLink(goal, task.goalAmount) });
+    return lines.length > 0 ? lines : undefined;
 }
 
 /** Розкладає задачі по групах: прострочені, сьогодні, заплановані, без дати, виконані сьогодні. */
@@ -89,9 +90,12 @@ function DayProgress({ done, total }: { done: number; total: number }) {
             entering={softFade()}
             style={[styles.progressCard, { backgroundColor: theme.accentSoft, borderColor: theme.border }]}>
             <View style={styles.progressTop}>
-                <Text style={[styles.progressTitle, { color: theme.text }]}>
-                    {isComplete ? '🎉 Усе на сьогодні зроблено!' : 'Прогрес дня'}
-                </Text>
+                <View style={styles.progressLabel}>
+                    {isComplete ? <Icon name="check" size={17} weight="bold" color={theme.success} /> : undefined}
+                    <Text style={[styles.progressTitle, { color: theme.text }]}>
+                        {isComplete ? 'Усе на сьогодні зроблено' : 'Прогрес дня'}
+                    </Text>
+                </View>
                 <Text style={[styles.progressCount, { color: theme.accent }]}>
                     {done} з {total}
                 </Text>
@@ -115,7 +119,7 @@ function EmptyState() {
     return (
         <Animated.View entering={softFade()} style={styles.empty}>
             <View style={[styles.emptyBadge, { backgroundColor: theme.accentSoft }]}>
-                <Text style={styles.emptyEmoji}>☀️</Text>
+                <Icon name="sun" size={40} color={theme.accent} />
             </View>
             <Text style={[styles.emptyTitle, { color: theme.text }]}>Список порожній</Text>
             <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
@@ -353,6 +357,12 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         gap: Spacing.two,
     },
+    progressLabel: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: Spacing.one,
+        flexShrink: 1,
+    },
     progressTitle: {
         flexShrink: 1,
         fontFamily: Fonts.extrabold,
@@ -392,9 +402,6 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         marginBottom: Spacing.two,
-    },
-    emptyEmoji: {
-        fontSize: 40,
     },
     emptyTitle: {
         fontFamily: Fonts.extrabold,

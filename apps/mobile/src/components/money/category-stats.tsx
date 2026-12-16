@@ -1,6 +1,8 @@
 import { StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { Badge } from '@/components/ui/badge';
+import { Icon } from '@/components/ui/icon';
 import { Depth, Fonts, Radius, Spacing } from '@/constants/theme';
 import { formatMoney } from '@/features/money/money-format';
 import { type MoneyStats, changeShare } from '@/features/money/money-stats';
@@ -26,7 +28,10 @@ export function CategoryStats({ stats, previousLabel }: { stats: MoneyStats; pre
             entering={softFade()}
             style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <View style={styles.header}>
-                <Text style={[styles.title, { color: theme.text }]}>📊 Куди пішли гроші</Text>
+                <View style={styles.titleRow}>
+                    <Icon name="chart" size={17} weight="semibold" color={theme.accent} />
+                    <Text style={[styles.title, { color: theme.text }]}>Куди пішли гроші</Text>
+                </View>
                 <Text style={[styles.compare, { color: theme.textSecondary }]}>
                     {totalChange
                         ? `${totalChange} проти «${previousLabel}» (${formatMoney(stats.previousTotal)})`
@@ -44,7 +49,7 @@ export function CategoryStats({ stats, previousLabel }: { stats: MoneyStats; pre
                         accessible
                         accessibilityLabel={`${row.title}: ${formatMoney(row.amount)}, ${percent} відсотків витрат`}>
                         <View style={styles.rowTop}>
-                            <Text style={styles.emoji}>{row.emoji}</Text>
+                            <Badge value={row.emoji} size={24} />
                             <Text style={[styles.name, { color: theme.text }]} numberOfLines={1}>
                                 {row.title}
                             </Text>
@@ -81,6 +86,12 @@ const styles = StyleSheet.create({
     header: {
         gap: 2,
     },
+    titleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: Spacing.two,
+        flexShrink: 1,
+    },
     title: {
         fontFamily: Fonts.extrabold,
         fontSize: 16,
@@ -97,11 +108,6 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         gap: Spacing.two,
-    },
-    emoji: {
-        fontSize: 16,
-        width: 24,
-        textAlign: 'center',
     },
     name: {
         flex: 1,

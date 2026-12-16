@@ -39,7 +39,7 @@ export async function syncMorningNotification(
     await Notifications.scheduleNotificationAsync({
         identifier: MORNING_NOTIFICATION_ID,
         content: {
-            title: 'Доброго ранку ☀️',
+            title: 'Доброго ранку',
             body: 'Fill підготував план на сьогодні. Відкрий, щоб подивитися.',
         },
         trigger: {

@@ -1,16 +1,15 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Chip, settingsText } from '@/components/settings/settings-section';
+import { BadgePicker } from '@/components/ui/badge-picker';
 import { Button3D } from '@/components/ui/button-3d';
 import { RoundButton } from '@/components/ui/round-button';
 import { Depth, Fonts, Radius, Spacing } from '@/constants/theme';
-import { type GoalPeriod, type GoalUnit, firstSymbol, formatAmount } from '@/features/goals/goal-progress';
+import { GOAL_BADGES, toBadge } from '@/features/badges/badges';
+import { type GoalPeriod, type GoalUnit, formatAmount } from '@/features/goals/goal-progress';
 import type { Goal } from '@/features/goals/goals-repo';
 import { useTheme } from '@/hooks/use-theme';
-import { tapHaptic } from '@/lib/haptics';
-
-const EMOJIS = ['📚', '🏃', '💪', '🧘', '💻', '🎸', '🇬🇧', '✍️', '🎨', '💧'];
 
 /** Початкова кількість для кожного поєднання «що рахуємо» і «за який період». */
 function defaultTarget(unit: GoalUnit, period: GoalPeriod): number {
@@ -42,15 +41,13 @@ type Props = {
     onDelete?: () => void;
 };
 
-/** Форма цілі: назва, значок (зі списку або свій), що рахуємо, скільки і за який період. */
+/** Форма цілі: назва, значок з набору, що рахуємо, скільки і за який період. */
 export function GoalForm({ initial, busy, onSave, onCancel, onDelete }: Props) {
     const theme = useTheme();
     const isEdit = initial !== undefined;
     const [title, setTitle] = useState(initial?.title ?? '');
-    const [emoji, setEmoji] = useState(initial?.emoji ?? EMOJIS[0]);
-    const [customEmoji, setCustomEmoji] = useState(
-        initial && !EMOJIS.includes(initial.emoji) ? initial.emoji : '',
-    );
+    // Значок — ключ іконки з набору; старий емодзі перекладаємо на найближчу іконку.
+    const [emoji, setEmoji] = useState<string>(initial ? toBadge(initial.emoji, 'flag') : GOAL_BADGES[0]);
     const [unit, setUnit] = useState<GoalUnit>(initial?.unit ?? 'minutes');
     const [period, setPeriod] = useState<GoalPeriod>(initial?.period ?? 'week');
     const [target, setTarget] = useState(initial?.target ?? defaultTarget('minutes', 'week'));
@@ -68,65 +65,11 @@ export function GoalForm({ initial, busy, onSave, onCancel, onDelete }: Props) {
         setTarget((t) => Math.max(step, t + delta));
     };
 
-    const pickPreset = (value: string) => {
-        tapHaptic();
-        setEmoji(value);
-        setCustomEmoji('');
-    };
-
-    const typeCustom = (text: string) => {
-        // Якщо дописали новий значок після старого, беремо новий.
-        const fresh = customEmoji && text.startsWith(customEmoji) ? text.slice(customEmoji.length) : text;
-        const symbol = firstSymbol(fresh) || firstSymbol(text);
-        setCustomEmoji(symbol);
-        // Поле очистили: повертаємося до першого значка зі списку.
-        setEmoji(symbol || EMOJIS[0]);
-    };
-
     return (
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.accent }]}>
             <Text style={[styles.heading, { color: theme.text }]}>{isEdit ? 'Редагувати ціль' : 'Нова ціль'}</Text>
 
-            <View style={styles.emojis}>
-                {EMOJIS.map((e) => (
-                    <Pressable
-                        key={e}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: e === emoji && !customEmoji }}
-                        onPress={() => pickPreset(e)}
-                        style={[
-                            styles.emojiButton,
-                            {
-                                backgroundColor: e === emoji && !customEmoji ? theme.accentSoft : theme.background,
-                                borderColor: e === emoji && !customEmoji ? theme.accent : theme.border,
-                            },
-                        ]}>
-                        <Text style={styles.emoji}>{e}</Text>
-                    </Pressable>
-                ))}
-                {/* Свій значок: будь-який емодзі чи символ з клавіатури. */}
-                <TextInput
-                    accessibilityLabel="Свій значок"
-                    value={customEmoji}
-                    onChangeText={typeCustom}
-                    placeholder="＋"
-                    placeholderTextColor={theme.textSecondary}
-                    maxLength={16}
-                    selectTextOnFocus
-                    style={[
-                        styles.emojiButton,
-                        styles.emojiInput,
-                        {
-                            color: theme.text,
-                            backgroundColor: customEmoji ? theme.accentSoft : theme.background,
-                            borderColor: customEmoji ? theme.accent : theme.border,
-                        },
-                    ]}
-                />
-            </View>
-            <Text style={[settingsText.hint, { color: theme.textSecondary }]}>
-                Не знайшов потрібного значка? Торкнись «＋» і введи будь-який емодзі.
-            </Text>
+            <BadgePicker options={GOAL_BADGES} value={emoji} onChange={setEmoji} />
 
             <TextInput
                 style={[
@@ -145,13 +88,13 @@ export function GoalForm({ initial, busy, onSave, onCancel, onDelete }: Props) {
             {isEdit ? (
                 // Записи цілі вже в хвилинах чи разах, тому одиницю не змінюємо.
                 <Text style={[settingsText.hint, { color: theme.textSecondary }]}>
-                    {unit === 'minutes' ? '⏱ Час' : '✓ Рази'}. Змінити не можна, бо записи вже зроблені в цих
+                    Рахуємо {unit === 'minutes' ? 'час' : 'рази'}. Змінити не можна, бо записи вже зроблені в цих
                     одиницях. Якщо треба інакше, створи нову ціль.
                 </Text>
             ) : (
                 <View style={styles.row}>
-                    <Chip label="⏱ Час" selected={unit === 'minutes'} onPress={() => changeKind('minutes', period)} />
-                    <Chip label="✓ Рази" selected={unit === 'times'} onPress={() => changeKind('times', period)} />
+                    <Chip label="Час" icon="timer" selected={unit === 'minutes'} onPress={() => changeKind('minutes', period)} />
+                    <Chip label="Рази" icon="check" selected={unit === 'times'} onPress={() => changeKind('times', period)} />
                 </View>
             )}
 
@@ -201,27 +144,6 @@ const styles = StyleSheet.create({
     heading: {
         fontFamily: Fonts.extrabold,
         fontSize: 18,
-    },
-    emojis: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: Spacing.two,
-    },
-    emojiButton: {
-        width: 44,
-        height: 44,
-        borderRadius: Radius.md,
-        borderWidth: 1.5,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    emojiInput: {
-        fontSize: 22,
-        textAlign: 'center',
-        padding: 0,
-    },
-    emoji: {
-        fontSize: 22,
     },
     row: {
         flexDirection: 'row',

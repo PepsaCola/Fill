@@ -13,8 +13,8 @@ export function goalLinkAmount(goal: Goal, minutes: number | null): number {
     return Math.min(MAX_GOAL_MINUTES, Math.max(MIN_GOAL_MINUTES, Math.round(minutes)));
 }
 
-/** Підпис прив'язки: «📚 Навчання · 30 хв» або «💪 Спорт». */
+/** Підпис прив'язки: «Навчання · 30 хв» або «Спорт». */
 export function describeGoalLink(goal: Goal, amount: number | null): string {
     const minutes = goal.unit === 'minutes' ? ` · ${formatMinutes(amount ?? DEFAULT_GOAL_MINUTES)}` : '';
-    return `${goal.emoji} ${goal.title}${minutes}`;
+    return `${goal.title}${minutes}`;
 }

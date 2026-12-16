@@ -8,9 +8,18 @@ import { GoalCard } from '@/components/goals/goal-card';
 import { type GoalDraft, GoalForm } from '@/components/goals/goal-form';
 import { PeriodReport } from '@/components/goals/period-report';
 import { Button3D } from '@/components/ui/button-3d';
+import { Icon } from '@/components/ui/icon';
 import { Depth, Fonts, MaxContentWidth, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
 import { confirmAction } from '@/features/chat/confirm';
-import { type Streak, formatAmount, formatDays } from '@/features/goals/goal-progress';
+import { type Streak, formatAmount, formatDays, formatMinutes } from '@/features/goals/goal-progress';
+import {
+    type GoalTimer,
+    LONG_TIMER_MINUTES,
+    clearGoalTimer,
+    loadGoalTimer,
+    startGoalTimer,
+    timerMinutes,
+} from '@/features/goals/goal-timer';
 import {
     type GoalLog,
     type GoalWithProgress,
@@ -63,7 +72,7 @@ function StreakCard({ streak }: { streak: Streak }) {
                     ? { backgroundColor: theme.highlight, borderColor: theme.highlight, borderBottomColor: theme.highlightShadow }
                     : { backgroundColor: theme.accentSoft, borderColor: theme.border, borderBottomColor: theme.border },
             ]}>
-            <Text style={styles.flame}>🔥</Text>
+            <Icon name="flame" size={36} color={alive ? theme.onHighlight : theme.accent} />
             <View style={styles.streakText}>
                 <Text style={[styles.streakTitle, { color: alive ? theme.onHighlight : theme.text }]}>
                     {alive ? `${formatDays(streak.current)} поспіль` : 'Серії ще немає'}
@@ -90,10 +99,25 @@ export default function GoalsScreen() {
     const [editingId, setEditingId] = useState<number | null>(null);
     const [isBusy, setIsBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // Запущений таймер цілі; null — жоден не йде.
+    const [timer, setTimer] = useState<GoalTimer | null>(null);
 
     const reload = useCallback(async () => {
         try {
-            const [list, nextStreak, openTasks] = await Promise.all([listGoals(), getStreak(), listOpenTasks(500)]);
+            const [list, nextStreak, openTasks, savedTimer] = await Promise.all([
+                listGoals(),
+                getStreak(),
+                listOpenTasks(500),
+                loadGoalTimer(),
+            ]);
+            // Ціль таймера видалили чи змінили на «рази»: такий таймер уже нікуди записати.
+            const timerGoal = savedTimer ? list.find((goal) => goal.id === savedTimer.goalId) : undefined;
+            if (savedTimer && timerGoal?.unit !== 'minutes') {
+                await clearGoalTimer().catch(() => {});
+                setTimer(null);
+            } else {
+                setTimer(savedTimer);
+            }
             setGoals(list);
             setStreak(nextStreak);
             setTasksByGoal(groupTasksByGoal(openTasks));
@@ -133,6 +157,50 @@ export default function GoalsScreen() {
             successHaptic();
             setIsAdding(false);
         });
+    };
+
+    const handleStartTimer = (goal: GoalWithProgress) => {
+        if (timer) return;
+        startGoalTimer(goal.id)
+            .then(setTimer)
+            .catch(() => setError('Не вдалося запустити таймер.'));
+    };
+
+    // Зупинка: час записується в ціль; менше хвилини — нічого не записуємо.
+    const handleStopTimer = async (goal: GoalWithProgress) => {
+        if (!timer || timer.goalId !== goal.id) return;
+        const minutes = timerMinutes(timer);
+        if (minutes < 1) {
+            await clearGoalTimer().catch(() => {});
+            setTimer(null);
+            return;
+        }
+        if (minutes >= LONG_TIMER_MINUTES) {
+            const confirmed = await confirmAction({
+                title: 'Записати весь час?',
+                message: `Таймер працював ${formatMinutes(minutes)}. Можливо, його забули зупинити. Записати все в «${goal.title}»?`,
+                confirmText: 'Записати',
+            });
+            if (!confirmed) return;
+        }
+        setTimer(null);
+        successHaptic();
+        // Спершу запис, потім очищення: якщо запис не вдасться, таймер лишиться.
+        void run(async () => {
+            await logGoal(goal.id, minutes);
+            await clearGoalTimer();
+        });
+    };
+
+    const handleCancelTimer = async () => {
+        const confirmed = await confirmAction({
+            title: 'Скасувати таймер?',
+            message: 'Час із таймера не запишеться.',
+            confirmText: 'Не записувати',
+        });
+        if (!confirmed) return;
+        await clearGoalTimer().catch(() => {});
+        setTimer(null);
     };
 
     const handleLog = (goal: GoalWithProgress, amount: number) => {
@@ -235,7 +303,8 @@ export default function GoalsScreen() {
                                     </Animated.View>
                                 ) : (
                                     <Button3D
-                                        title="+ Нова ціль"
+                                        title="Нова ціль"
+                                        icon="add"
                                         variant="primary"
                                         onPress={() => {
                                             setEditingId(null);
@@ -268,6 +337,10 @@ export default function GoalsScreen() {
                                         setIsAdding(false);
                                         setEditingId(goal.id);
                                     }}
+                                    timer={timer}
+                                    onStartTimer={handleStartTimer}
+                                    onStopTimer={(goal) => void handleStopTimer(goal)}
+                                    onCancelTimer={() => void handleCancelTimer()}
                                 />
                             )
                         }
@@ -285,7 +358,7 @@ export default function GoalsScreen() {
                         ListFooterComponent={
                             goals.length > 0 ? (
                                 <Text style={[styles.hint, { color: theme.textSecondary }]}>
-                                    ↶ скасовує останній запис. Торкнись дня в підсумках, щоб видалити чи перенести його записи. ✎ змінює ціль: назву, значок, мету чи період, там же її можна видалити. Задачу можна прив’язати до цілі у вкладці «Задачі»: виконана, вона зарахується сюди сама.
+                                    Таймер на картці рахує час сам: коли зупиниш, він запишеться в ціль. Стрілка назад скасовує останній запис, олівець змінює ціль: назву, значок, мету чи період, там же її можна видалити. Торкнись дня в підсумках, щоб видалити чи перенести його записи. Задачу можна прив’язати до цілі у вкладці «Задачі»: виконана, вона зарахується сюди сама.
                                 </Text>
                             ) : undefined
                         }
@@ -343,9 +416,6 @@ const styles = StyleSheet.create({
         borderRadius: Radius.lg,
         borderWidth: 1.5,
         borderBottomWidth: 1.5 + Depth,
-    },
-    flame: {
-        fontSize: 36,
     },
     streakText: {
         flex: 1,

@@ -2,6 +2,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { TextLink } from '@/components/settings/settings-section';
+import { Badge } from '@/components/ui/badge';
+import { Icon } from '@/components/ui/icon';
 import { Depth, Fonts, Radius, Spacing } from '@/constants/theme';
 import { type BudgetProgress, type BudgetState } from '@/features/money/money-budget';
 import { formatMoney } from '@/features/money/money-format';
@@ -22,7 +24,10 @@ export function BudgetCard({ items, onEdit }: { items: BudgetProgress[]; onEdit:
             entering={softFade()}
             style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <View style={styles.header}>
-                <Text style={[styles.title, { color: theme.text }]}>🎯 Бюджети</Text>
+                <View style={styles.titleRow}>
+                    <Icon name="goals" size={17} weight="semibold" color={theme.accent} />
+                    <Text style={[styles.title, { color: theme.text }]}>Бюджети</Text>
+                </View>
                 <TextLink label={items.length ? 'Змінити' : 'Поставити ліміти →'} onPress={onEdit} />
             </View>
             {items.length === 0 ? (
@@ -41,9 +46,12 @@ export function BudgetCard({ items, onEdit }: { items: BudgetProgress[]; onEdit:
                         accessible
                         accessibilityLabel={`${item.category.title}: витрачено ${formatMoney(item.spent)} з ${formatMoney(item.budget)}`}>
                         <View style={styles.rowTop}>
-                            <Text style={[styles.name, { color: theme.text }]} numberOfLines={1}>
-                                {item.category.emoji} {item.category.title}
-                            </Text>
+                            <View style={styles.nameRow}>
+                                <Badge value={item.category.emoji} size={24} />
+                                <Text style={[styles.name, { color: theme.text }]} numberOfLines={1}>
+                                    {item.category.title}
+                                </Text>
+                            </View>
                             <Text style={[styles.amounts, { color: theme.textSecondary }]}>
                                 <Text style={{ color: item.state === 'over' ? theme.danger : theme.text }}>
                                     {formatMoney(item.spent)}
@@ -85,6 +93,12 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         gap: Spacing.two,
     },
+    titleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: Spacing.two,
+        flexShrink: 1,
+    },
     title: {
         fontFamily: Fonts.extrabold,
         fontSize: 16,
@@ -100,9 +114,15 @@ const styles = StyleSheet.create({
     },
     rowTop: {
         flexDirection: 'row',
-        alignItems: 'baseline',
+        alignItems: 'center',
         justifyContent: 'space-between',
         gap: Spacing.two,
+    },
+    nameRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: Spacing.two,
+        flexShrink: 1,
     },
     name: {
         flexShrink: 1,

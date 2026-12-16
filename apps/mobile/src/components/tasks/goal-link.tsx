@@ -29,7 +29,7 @@ type Props = {
     onChange: (value: TaskGoalLink | null) => void;
 };
 
-/** Кнопка «🎯 Ціль»: відкриває вибір цілі, у яку зарахується виконана задача. */
+/** Кнопка «Ціль» з прапорцем: відкриває вибір цілі, у яку зарахується виконана задача. */
 export function GoalLinkChip({ goals, value, onChange }: Props) {
     const [open, setOpen] = useState(false);
     if (goals.length === 0) return null;
@@ -38,7 +38,8 @@ export function GoalLinkChip({ goals, value, onChange }: Props) {
     return (
         <>
             <Chip
-                label={goal && value ? `🎯 ${describeGoalLink(goal, value.amount)}` : '🎯 Ціль'}
+                label={goal && value ? describeGoalLink(goal, value.amount) : 'Ціль'}
+                icon="goals"
                 selected={goal !== undefined}
                 onPress={() => setOpen(true)}
             />
@@ -80,7 +81,7 @@ function GoalLinkBody({
         <>
             <View style={styles.chips}>
                 {goals.map((g) => (
-                    <Chip key={g.id} label={`${g.emoji} ${g.title}`} selected={g.id === goalId} onPress={() => setGoalId(g.id)} />
+                    <Chip key={g.id} label={g.title} selected={g.id === goalId} onPress={() => setGoalId(g.id)} />
                 ))}
                 <Chip label="Без цілі" selected={goalId === null} onPress={() => setGoalId(null)} />
             </View>

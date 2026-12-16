@@ -3,7 +3,9 @@ import { type GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'r
 
 import { DayLogs } from '@/components/goals/day-logs';
 import { Chip } from '@/components/settings/settings-section';
+import { Badge } from '@/components/ui/badge';
 import { DateSheet } from '@/components/ui/date-sheet';
+import { Icon } from '@/components/ui/icon';
 import { RoundButton } from '@/components/ui/round-button';
 import { Depth, Fonts, Radius, Spacing } from '@/constants/theme';
 import { formatAmount, shiftDayKey } from '@/features/goals/goal-progress';
@@ -145,7 +147,7 @@ export function PeriodReport({ goals, version, busy, onDeleteLog, onMoveLog }: P
             <View style={styles.kindRow}>
                 <Chip label="Тиждень" selected={kind === 'week'} onPress={() => changeKind('week')} />
                 <Chip label="Місяць" selected={kind === 'month'} onPress={() => changeKind('month')} />
-                <Chip label="📅 Свій" selected={kind === 'custom'} onPress={() => setPickerOpen(true)} />
+                <Chip label="Свій" icon="calendar" selected={kind === 'custom'} onPress={() => setPickerOpen(true)} />
             </View>
 
             <View style={styles.navRow}>
@@ -241,7 +243,11 @@ export function PeriodReport({ goals, version, busy, onDeleteLog, onMoveLog }: P
                             ) : undefined}
                             {/* Вогник: день зараховано в серію. У довгому періоді місця для нього немає. */}
                             {dense ? undefined : (
-                                <Text style={styles.flame}>{day.minutes > 0 || day.times > 0 ? '🔥' : ' '}</Text>
+                                <View style={styles.flame}>
+                                    {day.minutes > 0 || day.times > 0 ? (
+                                        <Icon name="flame" size={13} color={theme.highlight} />
+                                    ) : undefined}
+                                </View>
                             )}
                         </Pressable>
                     );
@@ -288,14 +294,14 @@ function ResultRow({ result }: { result: GoalResult }) {
     const theme = useTheme();
     const status =
         result.achieved === true
-            ? { text: '✓ Досягнуто', color: theme.success }
+            ? { text: 'Досягнуто', color: theme.success }
             : result.achieved === false
                 ? { text: 'Не досягнуто', color: theme.textSecondary }
                 : { text: 'Триває', color: theme.accent };
 
     return (
         <View style={styles.resultRow}>
-            <Text style={styles.resultEmoji}>{result.goal.emoji}</Text>
+            <Badge value={result.goal.emoji} fallback="flag" size={32} />
             <View style={styles.resultText}>
                 <Text style={[styles.resultTitle, { color: theme.text }]} numberOfLines={1}>
                     {result.goal.title}
@@ -379,8 +385,10 @@ const styles = StyleSheet.create({
         marginTop: Spacing.one,
     },
     flame: {
-        fontSize: 11,
-        lineHeight: 14,
+        height: 14,
+        marginTop: 2,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     results: {
         marginTop: Spacing.three,
@@ -392,9 +400,6 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         gap: Spacing.two,
-    },
-    resultEmoji: {
-        fontSize: 20,
     },
     resultText: {
         flex: 1,

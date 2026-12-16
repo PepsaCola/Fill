@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { settingsText } from '@/components/settings/settings-section';
+import { Badge } from '@/components/ui/badge';
 import { BottomSheet, SheetButtons } from '@/components/ui/bottom-sheet';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
 import { parseMoney } from '@/features/money/money-format';
@@ -68,7 +69,7 @@ function BudgetBody({ categories, onSave, onClose }: Omit<Props, 'visible'>) {
                 keyboardShouldPersistTaps="handled">
                 {categories.map((category) => (
                     <View key={category.id} style={styles.row}>
-                        <Text style={styles.emoji}>{category.emoji}</Text>
+                        <Badge value={category.emoji} size={28} />
                         <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>
                             {category.title}
                         </Text>
@@ -111,11 +112,6 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         gap: Spacing.two,
-    },
-    emoji: {
-        fontSize: 20,
-        width: 28,
-        textAlign: 'center',
     },
     title: {
         flex: 1,

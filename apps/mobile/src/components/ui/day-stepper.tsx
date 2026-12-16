@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DateSheet } from '@/components/ui/date-sheet';
+import { Icon } from '@/components/ui/icon';
 import { RoundButton } from '@/components/ui/round-button';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
 import { shiftDayKey } from '@/features/goals/goal-progress';
@@ -56,7 +57,7 @@ export function DayStepper({ value, onChange, title, minDay, maxDay, disabled = 
                     setOpen(true);
                 }}
                 style={({ pressed }) => [styles.center, { opacity: pressed ? 0.6 : 1 }]}>
-                <Text style={styles.icon}>📅</Text>
+                <Icon name="calendar" size={16} weight="semibold" color={theme.accent} />
                 <Text style={[styles.label, { color: theme.text }]} numberOfLines={1}>
                     {describeDay(value)}
                 </Text>
@@ -97,9 +98,6 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         gap: Spacing.one + 2,
         paddingVertical: Spacing.one,
-    },
-    icon: {
-        fontSize: 16,
     },
     label: {
         fontFamily: Fonts.extrabold,

@@ -16,6 +16,7 @@ import { InitiativesSection } from '@/components/settings/initiatives-section';
 import { ModelPicker } from '@/components/settings/model-picker';
 import { Chip, SettingsSection, TextLink, settingsText } from '@/components/settings/settings-section';
 import { Button3D } from '@/components/ui/button-3d';
+import { Icon } from '@/components/ui/icon';
 import { Fonts, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { loadAiSettings, saveAiSettings } from '@/features/settings/ai-settings-storage';
 import { useTheme } from '@/hooks/use-theme';
@@ -99,7 +100,7 @@ export default function SettingsScreen() {
 
             <View style={styles.content}>
                 <SettingsSection
-                    icon="🤖"
+                    icon="ai"
                     title="Штучний інтелект"
                     description="Який ШІ відповідає за Fill. Можна підключити будь-який.">
                     <Text style={[settingsText.label, { color: theme.text }]}>Провайдер</Text>
@@ -150,7 +151,7 @@ export default function SettingsScreen() {
                         <TextLink label="Де взяти ключ →" onPress={() => void Linking.openURL(provider.apiKeyUrl ?? '')} />
                     ) : undefined}
                     <Text style={[settingsText.hint, { color: theme.textSecondary }]}>
-                        🔒 Ключ зберігається лише на цьому пристрої і нікуди не надсилається, крім обраного
+                        Ключ зберігається лише на цьому пристрої і нікуди не надсилається, крім обраного
                         провайдера ШІ.
                     </Text>
 
@@ -172,8 +173,9 @@ export default function SettingsScreen() {
                             styles.status,
                             { backgroundColor: ready ? theme.accentSoft : theme.background, borderColor: theme.border },
                         ]}>
+                        {ready ? <Icon name="check" size={16} weight="bold" color={theme.success} /> : undefined}
                         <Text style={[styles.statusText, { color: ready ? theme.success : theme.textSecondary }]}>
-                            {ready ? '✓ Усе заповнено' : 'Заповни ключ і модель, щоб Fill міг відповідати'}
+                            {ready ? 'Усе заповнено' : 'Заповни ключ і модель, щоб Fill міг відповідати'}
                         </Text>
                     </View>
                     {error ? <Text style={[settingsText.error, { color: theme.danger }]}>{error}</Text> : undefined}
@@ -184,14 +186,14 @@ export default function SettingsScreen() {
                 </SettingsSection>
 
                 <SettingsSection
-                    icon="🔐"
+                    icon="shield"
                     title="Доступи"
                     description="До яких даних телефона Fill може зазирати. Зміни діють одразу.">
                     <AccessSection />
                 </SettingsSection>
 
                 <SettingsSection
-                    icon="✨"
+                    icon="sparkles"
                     title="Ініціативи Fill"
                     description="Що Fill робить сам, без запиту. Кожну можна вимкнути.">
                     <InitiativesSection />
@@ -223,6 +225,9 @@ const styles = StyleSheet.create({
         gap: Spacing.two,
     },
     status: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: Spacing.two,
         marginTop: Spacing.two,
         paddingHorizontal: Spacing.three,
         paddingVertical: Spacing.two,

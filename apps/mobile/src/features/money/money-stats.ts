@@ -7,6 +7,7 @@ export const MAX_STAT_ROWS = 6;
 export type CategoryStat = {
     /** Номер категорії; null — «Без категорії» або згорнута «Решта». */
     key: string;
+    /** Значок категорії: ключ значка або старий емодзі. */
     emoji: string;
     title: string;
     /** Сума за період, у копійках. */
@@ -75,7 +76,7 @@ export function categoryStats(entries: MoneyEntry[], previousEntries: MoneyEntry
     const restAmount = rest.reduce((sum, row) => sum + row.amount, 0);
     shown.push({
         key: 'rest',
-        emoji: '•••',
+        emoji: 'box',
         title: `Решта (${rest.length})`,
         amount: restAmount,
         share: total > 0 ? restAmount / total : 0,

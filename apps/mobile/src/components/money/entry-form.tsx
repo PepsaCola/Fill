@@ -3,10 +3,23 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { CategorySheet } from '@/components/money/category-sheet';
 import { settingsText } from '@/components/settings/settings-section';
+import { Badge } from '@/components/ui/badge';
 import { Button3D } from '@/components/ui/button-3d';
 import { DayStepper } from '@/components/ui/day-stepper';
+import { Icon } from '@/components/ui/icon';
 import { Depth, Fonts, Radius, Spacing } from '@/constants/theme';
-import { type EntryKind, parseMoney } from '@/features/money/money-format';
+import { type RateResult, getRate } from '@/features/money/exchange-rates';
+import {
+    BASE_CURRENCY,
+    CURRENCIES,
+    type Currency,
+    type EntryKind,
+    convertToBase,
+    currencySign,
+    formatMoney,
+    formatRate,
+    parseMoney,
+} from '@/features/money/money-format';
 import {
     type CategoryDraft,
     type MoneyCategory,
@@ -21,12 +34,17 @@ import { successHaptic, tapHaptic, warningHaptic } from '@/lib/haptics';
 
 export type EntryDraft = {
     kind: EntryKind;
-    /** Сума в копійках. */
+    /** Сума в копійках гривні: з неї рахуються підсумки й бюджети. */
     amount: number;
     categoryId: number | null;
     note: string;
     day: string;
+    /** Сума й валюта, як їх ввели, якщо не в гривнях. */
+    original: { amount: number; currency: Currency } | null;
 };
+
+/** Курс для вибраної валюти й дня: ще вантажиться, є або не вдалося отримати. */
+type RateState = { status: 'loading' } | { status: 'ready'; rate: RateResult } | { status: 'error' };
 
 type Props = {
     kind: EntryKind;
@@ -50,6 +68,25 @@ export function EntryForm({ kind, busy, onSave, onCancel, onCategoriesChange }: 
     const [note, setNote] = useState('');
     const [day, setDay] = useState(today);
     const [sheet, setSheet] = useState<SheetState>({ open: false });
+    const [currency, setCurrency] = useState<Currency>(BASE_CURRENCY);
+    const [rate, setRate] = useState<RateState>({ status: 'loading' });
+
+    // Курс НБУ на день запису: для переведення суми в гривні й підказки під полем.
+    useEffect(() => {
+        if (currency === BASE_CURRENCY) return;
+        let cancelled = false;
+        setRate({ status: 'loading' });
+        getRate(currency, day)
+            .then((result) => {
+                if (!cancelled) setRate({ status: 'ready', rate: result });
+            })
+            .catch(() => {
+                if (!cancelled) setRate({ status: 'error' });
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [currency, day]);
 
     /** Перечитує категорії; вибирає задану або лишає вибрану, якщо вона ще є. */
     const loadCategories = useCallback(
@@ -100,9 +137,21 @@ export function EntryForm({ kind, busy, onSave, onCancel, onCategoriesChange }: 
         }
     };
 
-    const amount = parseMoney(amountText);
+    const entered = parseMoney(amountText);
+    const isBase = currency === BASE_CURRENCY;
+    // Сума в гривнях: для іншої валюти — лише коли курс уже є.
+    const amount =
+        entered === null ? null : isBase ? entered : rate.status === 'ready' ? convertToBase(entered, rate.rate.rate) : null;
     const canSave = amount !== null && !busy;
     const isExpense = kind === 'expense';
+
+    const rateHint = (() => {
+        if (isBase) return null;
+        if (rate.status === 'loading') return 'Дізнаюся курс НБУ…';
+        if (rate.status === 'error') return 'Не вдалося отримати курс НБУ: схоже, немає інтернету. Спробуй пізніше або введи суму в гривнях.';
+        const official = `курс НБУ ${formatRate(rate.rate.rate)}${rate.rate.exact ? '' : ', свіжого не вдалося отримати'}`;
+        return amount !== null ? `≈ ${formatMoney(amount)} · ${official}` : `1 ${currencySign(currency)} = ${formatRate(rate.rate.rate)} ₴ · ${official}`;
+    })();
 
     return (
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.accent }]}>
@@ -123,8 +172,45 @@ export function EntryForm({ kind, busy, onSave, onCancel, onCategoriesChange }: 
                     maxLength={12}
                     style={[styles.amountInput, { color: theme.text }]}
                 />
-                <Text style={[styles.currency, { color: theme.textSecondary }]}>₴</Text>
+                <Text style={[styles.currency, { color: theme.textSecondary }]}>{currencySign(currency)}</Text>
             </View>
+
+            <View style={styles.currencies}>
+                {CURRENCIES.map((code) => {
+                    const selected = code === currency;
+                    return (
+                        <Pressable
+                            key={code}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Валюта ${code}`}
+                            accessibilityState={{ selected }}
+                            onPress={() => {
+                                tapHaptic();
+                                setCurrency(code);
+                            }}
+                            style={[
+                                styles.currencyChip,
+                                {
+                                    backgroundColor: selected ? theme.accentSoft : theme.background,
+                                    borderColor: selected ? theme.accent : theme.border,
+                                },
+                            ]}>
+                            <Text style={[styles.currencyChipText, { color: selected ? theme.accent : theme.text }]}>
+                                {currencySign(code)}
+                            </Text>
+                        </Pressable>
+                    );
+                })}
+            </View>
+            {rateHint ? (
+                <Text
+                    style={[
+                        settingsText.hint,
+                        { color: rate.status === 'error' ? theme.danger : theme.textSecondary },
+                    ]}>
+                    {rateHint}
+                </Text>
+            ) : undefined}
 
             <Text style={[settingsText.label, { color: theme.text }]}>Категорія</Text>
             <View style={styles.categories}>
@@ -151,7 +237,7 @@ export function EntryForm({ kind, busy, onSave, onCancel, onCategoriesChange }: 
                                     borderColor: selected ? theme.accent : theme.border,
                                 },
                             ]}>
-                            <Text style={styles.categoryEmoji}>{category.emoji}</Text>
+                            <Badge value={category.emoji} size={16} plain />
                             <Text
                                 style={[
                                     styles.categoryTitle,
@@ -174,7 +260,8 @@ export function EntryForm({ kind, busy, onSave, onCancel, onCategoriesChange }: 
                         styles.newCategory,
                         { borderColor: theme.accent, opacity: pressed ? 0.6 : 1 },
                     ]}>
-                    <Text style={[styles.categoryTitle, { color: theme.accent }]}>＋ Своя</Text>
+                    <Icon name="add" size={16} weight="semibold" color={theme.accent} />
+                    <Text style={[styles.categoryTitle, { color: theme.accent }]}>Своя</Text>
                 </Pressable>
             </View>
             <Text style={[settingsText.hint, { color: theme.textSecondary }]}>
@@ -203,8 +290,15 @@ export function EntryForm({ kind, busy, onSave, onCancel, onCategoriesChange }: 
                     disabled={!canSave}
                     loading={busy}
                     onPress={() => {
-                        if (amount === null) return;
-                        onSave({ kind, amount, categoryId, note, day });
+                        if (amount === null || entered === null) return;
+                        onSave({
+                            kind,
+                            amount,
+                            categoryId,
+                            note,
+                            day,
+                            original: isBase ? null : { amount: entered, currency },
+                        });
                     }}
                 />
                 <Button3D flex title="Скасувати" variant="secondary" disabled={busy} onPress={onCancel} />
@@ -258,6 +352,22 @@ const styles = StyleSheet.create({
         fontFamily: Fonts.extrabold,
         fontSize: 24,
     },
+    currencies: {
+        flexDirection: 'row',
+        gap: Spacing.two,
+    },
+    currencyChip: {
+        minWidth: 44,
+        alignItems: 'center',
+        paddingHorizontal: Spacing.two,
+        paddingVertical: Spacing.one + 2,
+        borderRadius: Radius.md,
+        borderWidth: 1.5,
+    },
+    currencyChipText: {
+        fontFamily: Fonts.extrabold,
+        fontSize: 15,
+    },
     categories: {
         flexDirection: 'row',
         flexWrap: 'wrap',
@@ -274,9 +384,6 @@ const styles = StyleSheet.create({
     },
     newCategory: {
         borderStyle: 'dashed',
-    },
-    categoryEmoji: {
-        fontSize: 16,
     },
     categoryTitle: {
         fontFamily: Fonts.bold,

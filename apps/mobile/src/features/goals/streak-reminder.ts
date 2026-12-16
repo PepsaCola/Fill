@@ -63,7 +63,7 @@ export async function updateStreakReminderSettings(
 function reminderContent(streakDays: number): Notifications.NotificationContentInput {
     const body = 'Сьогодні ще нічого не записано для цілей. Кілька хвилин, і день зараховано.';
     return {
-        title: streakDays > 0 ? `🔥 Серія ${formatDays(streakDays)} під загрозою` : '🔥 Час для цілей',
+        title: streakDays > 0 ? `Серія ${formatDays(streakDays)} під загрозою` : 'Час для цілей',
         body,
         sound: true,
         data: { screen: GOALS_NOTIFICATION_SCREEN },

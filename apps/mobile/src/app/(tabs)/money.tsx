@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -9,6 +9,7 @@ import { type BudgetChanges, BudgetSheet } from '@/components/money/budget-sheet
 import { CategoryStats } from '@/components/money/category-stats';
 import { type EntryDraft, EntryForm } from '@/components/money/entry-form';
 import { Chip } from '@/components/settings/settings-section';
+import { Badge } from '@/components/ui/badge';
 import { Button3D } from '@/components/ui/button-3d';
 import { DateSheet } from '@/components/ui/date-sheet';
 import { RoundButton } from '@/components/ui/round-button';
@@ -16,7 +17,7 @@ import { Depth, Fonts, MaxContentWidth, Radius, Spacing, WideBreakpoint } from '
 import { confirmAction } from '@/features/chat/confirm';
 import { customRange, reportRange, shiftCustomRange } from '@/features/goals/goal-report';
 import { budgetProgress } from '@/features/money/money-budget';
-import { type EntryKind, formatMoney } from '@/features/money/money-format';
+import { type EntryKind, formatEntryAmount, formatMoney } from '@/features/money/money-format';
 import { categoryStats } from '@/features/money/money-stats';
 import {
     type MoneyCategory,
@@ -89,7 +90,7 @@ function MonthSummary({
         <View style={[styles.summary, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <View style={styles.kindRow}>
                 <Chip label="Місяць" selected={!isCustom} onPress={onMonth} />
-                <Chip label="📅 Свій період" selected={isCustom} onPress={onPickPeriod} />
+                <Chip label="Свій період" icon="calendar" selected={isCustom} onPress={onPickPeriod} />
             </View>
             <View style={styles.navRow}>
                 <RoundButton label="‹" hint="Попередній період" disabled={!canGoBack} onPress={onBack} />
@@ -165,9 +166,7 @@ function EntryRow({ entry, onDelete }: { entry: MoneyEntry; onDelete: (entry: Mo
                     styles.entry,
                     { backgroundColor: pressed ? theme.accentSoft : theme.surface, borderColor: theme.border },
                 ]}>
-                <View style={[styles.entryBadge, { backgroundColor: theme.background }]}>
-                    <Text style={styles.entryEmoji}>{entry.categoryEmoji}</Text>
-                </View>
+                <Badge value={entry.categoryEmoji} size={38} />
                 <View style={styles.entryText}>
                     <Text style={[styles.entryTitle, { color: theme.text }]} numberOfLines={1}>
                         {entry.categoryTitle}
@@ -178,10 +177,20 @@ function EntryRow({ entry, onDelete }: { entry: MoneyEntry; onDelete: (entry: Mo
                         </Text>
                     ) : undefined}
                 </View>
-                <Text style={[styles.entryAmount, { color: isIncome ? theme.success : theme.text }]}>
-                    {isIncome ? '+' : '−'}
-                    {formatMoney(entry.amount, entry.currency)}
-                </Text>
+                <View style={styles.entryAmounts}>
+                    <Text style={[styles.entryAmount, { color: isIncome ? theme.success : theme.text }]}>
+                        {isIncome ? '+' : '−'}
+                        {entry.original
+                            ? formatMoney(entry.original.amount, entry.original.currency)
+                            : formatMoney(entry.amount, entry.currency)}
+                    </Text>
+                    {/* Запис в іншій валюті: під ним — скільки це в гривнях за курсом дня запису. */}
+                    {entry.original ? (
+                        <Text style={[styles.entryConverted, { color: theme.textSecondary }]}>
+                            ≈ {formatMoney(entry.amount, entry.currency)}
+                        </Text>
+                    ) : undefined}
+                </View>
             </Pressable>
         </Animated.View>
     );
@@ -290,7 +299,7 @@ export default function MoneyScreen() {
     const handleDelete = async (entry: MoneyEntry) => {
         const confirmed = await confirmAction({
             title: 'Видалити запис?',
-            message: `${entry.categoryEmoji} ${entry.categoryTitle}: ${formatMoney(entry.amount, entry.currency)}.`,
+            message: `${entry.categoryTitle}: ${formatEntryAmount(entry)}.`,
             confirmText: 'Видалити',
         });
         if (confirmed) void run(() => deleteEntry(entry.id));
@@ -360,6 +369,12 @@ export default function MoneyScreen() {
                                         <Button3D flex title="+ Дохід" variant="secondary" onPress={() => setAdding('income')} />
                                     </View>
                                 )}
+                                <Button3D
+                                    title="Імпорт виписки"
+                                    icon="folder"
+                                    variant="secondary"
+                                    onPress={() => router.push('/money-import')}
+                                />
                                 {/* Ліміти — місячні, тож для свого періоду картки бюджетів немає. */}
                                 {custom ? undefined : <BudgetCard items={budgets} onEdit={() => setBudgetsOpen(true)} />}
                                 {stats.rows.length > 0 ? (
@@ -548,16 +563,6 @@ const styles = StyleSheet.create({
         borderWidth: 1.5,
         marginBottom: Spacing.two,
     },
-    entryBadge: {
-        width: 38,
-        height: 38,
-        borderRadius: Radius.sm,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    entryEmoji: {
-        fontSize: 20,
-    },
     entryText: {
         flex: 1,
         gap: 1,
@@ -570,9 +575,16 @@ const styles = StyleSheet.create({
         fontFamily: Fonts.regular,
         fontSize: 13,
     },
+    entryAmounts: {
+        alignItems: 'flex-end',
+    },
     entryAmount: {
         fontFamily: Fonts.extrabold,
         fontSize: 16,
+    },
+    entryConverted: {
+        fontFamily: Fonts.semibold,
+        fontSize: 12,
     },
     empty: {
         alignItems: 'center',

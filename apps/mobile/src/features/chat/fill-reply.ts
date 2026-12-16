@@ -74,7 +74,7 @@ function toCalendarProposal(
     snapshot: CalendarSnapshot,
 ): EventProposal | string | null {
     if (call.name === PROPOSE_EVENT_TOOL.name) {
-        return parseEventProposal(call.input) ?? '⚠︎ Не вдалося підготувати подію: незрозуміла дата.';
+        return parseEventProposal(call.input) ?? 'Не вдалося підготувати подію: незрозуміла дата.';
     }
     if (call.name !== PROPOSE_EVENT_UPDATE_TOOL.name && call.name !== PROPOSE_EVENT_DELETE_TOOL.name) {
         return null;
@@ -82,12 +82,11 @@ function toCalendarProposal(
 
     const ref = typeof call.input.event_ref === 'string' ? call.input.event_ref.replace(/[[\]\s]/g, '') : '';
     const event = snapshot.events.get(ref);
-    if (!event) return '⚠︎ Не знайшов цю подію в календарі.';
-    if (!event.editable) return `⚠︎ Подію «${event.title}» не можна змінити: цей календар лише для читання.`;
+    if (!event) return 'Не знайшов цю подію в календарі.';
+    if (!event.editable) return `Подію «${event.title}» не можна змінити: цей календар лише для читання.`;
 
     if (call.name === PROPOSE_EVENT_DELETE_TOOL.name) return eventDeleteProposal(event);
-    const update = parseEventUpdate(call.input, event);
-    return typeof update === 'string' ? `⚠︎ ${update}` : update;
+    return parseEventUpdate(call.input, event);
 }
 
 export async function getFillReply(settings: AiSettings, history: ChatMessage[]): Promise<FillReply> {

@@ -4,11 +4,9 @@ import { isEventProposal } from '@/features/calendar/event-proposal';
 
 import type { ChatMessage } from './types';
 
-// Версія в ключі: якщо колись змінимо формат, стара історія просто не підхопиться.
-const STORAGE_KEY = 'fill.chat-history.v1';
-
-// Скільки останніх повідомлень зберігати на пристрої.
-const MAX_STORED_MESSAGES = 200;
+// Так розмова зберігалася до появи кількох чатів. Тепер чати лежать у базі,
+// а звідси стару розмову один раз переносимо в перший чат.
+const LEGACY_KEY = 'fill.chat-history.v1';
 
 /** Перевіряє збережене повідомлення. Пошкоджені повідомлення відкидаємо. */
 function toChatMessage(value: unknown): ChatMessage | null {
@@ -32,29 +30,21 @@ function toChatMessage(value: unknown): ChatMessage | null {
     };
 }
 
-/** Повертає збережену розмову або null, якщо її немає чи вона пошкоджена. */
-export async function loadChatHistory(): Promise<ChatMessage[] | null> {
+/** Стара розмова з пам'яті пристрою; null, якщо її немає чи вона пошкоджена. */
+export async function loadLegacyHistory(): Promise<ChatMessage[] | null> {
     try {
-        const raw = await AsyncStorage.getItem(STORAGE_KEY);
+        const raw = await AsyncStorage.getItem(LEGACY_KEY);
         if (!raw) return null;
         const data: unknown = JSON.parse(raw);
         if (!Array.isArray(data)) return null;
-        const messages = data
-            .map(toChatMessage)
-            .filter((m): m is ChatMessage => m !== null);
+        const messages = data.map(toChatMessage).filter((m): m is ChatMessage => m !== null);
         return messages.length > 0 ? messages : null;
     } catch {
         return null;
     }
 }
 
-export async function saveChatHistory(messages: ChatMessage[]): Promise<void> {
-    await AsyncStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(messages.slice(-MAX_STORED_MESSAGES)),
-    );
-}
-
-export async function clearChatHistory(): Promise<void> {
-    await AsyncStorage.removeItem(STORAGE_KEY);
+/** Прибирає стару розмову після перенесення в базу. */
+export async function clearLegacyHistory(): Promise<void> {
+    await AsyncStorage.removeItem(LEGACY_KEY);
 }

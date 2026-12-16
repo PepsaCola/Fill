@@ -85,7 +85,7 @@ export function InitiativesSection() {
     return (
         <View style={styles.container}>
             <ToggleRow
-                title="☀️ Огляд дня"
+                title="Огляд дня"
                 hint={`Щодня о ${morningTime} Fill надсилає сповіщення, а коли відкриваєш чат, розповідає про план на сьогодні й прогрес цілей.`}
                 value={morning.enabled}
                 disabled={isBusy}
@@ -102,7 +102,7 @@ export function InitiativesSection() {
             ) : undefined}
 
             <ToggleRow
-                title="🔥 Нагадування про серію"
+                title="Нагадування про серію"
                 hint={`О ${streakTime} Fill нагадає про цілі, якщо за день нічого не записано, щоб серія днів не перервалася.`}
                 value={streak.enabled}
                 disabled={isBusy}

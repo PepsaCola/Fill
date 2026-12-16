@@ -1,12 +1,12 @@
 import type { ToolCall, ToolDefinition } from '@fill/ai';
 
+import { DEFAULT_GOAL_BADGE, GOAL_BADGES, badgeLabel, isBadgeKey } from '@/features/badges/badges';
 import { localDateKey } from '@/features/proactive/morning-settings';
 
 import {
     type GoalUnit,
     currentPeriodWord,
     describeTarget,
-    firstSymbol,
     formatAmount,
     formatDays,
     isGoalPeriod,
@@ -32,6 +32,9 @@ const MAX_DAYS_BACK = 7;
 // Найбільше, що можна записати одним разом: доба або сотня разів.
 const MAX_AMOUNT: Record<GoalUnit, number> = { minutes: 24 * 60, times: 100 };
 
+// Підказка для ШІ: ключ значка і що він означає, наприклад «book (книга)».
+const BADGE_HINT = GOAL_BADGES.map((key) => `${key} (${badgeLabel(key)})`).join(', ');
+
 export const ADD_GOAL_TOOL: ToolDefinition = {
     name: 'add_goal',
     description:
@@ -40,7 +43,7 @@ export const ADD_GOAL_TOOL: ToolDefinition = {
         type: 'object',
         properties: {
             title: { type: 'string', description: 'Коротка назва, наприклад «Англійська».' },
-            emoji: { type: 'string', description: 'Один емодзі, що пасує до цілі, наприклад 📚. Якщо користувач назвав свій значок, бери його.' },
+            icon: { type: 'string', enum: GOAL_BADGES, description: `Значок цілі з набору, що найкраще пасує: ${BADGE_HINT}.` },
             unit: {
                 type: 'string',
                 enum: ['minutes', 'times'],
@@ -103,7 +106,7 @@ export const UPDATE_GOAL_TOOL: ToolDefinition = {
         properties: {
             goal_id: { type: 'integer', description: 'Номер цілі зі списку (без #).' },
             title: { type: 'string', description: 'Нова назва.' },
-            emoji: { type: 'string', description: 'Новий значок: один емодзі.' },
+            icon: { type: 'string', enum: GOAL_BADGES, description: `Новий значок з набору: ${BADGE_HINT}.` },
             target: {
                 type: 'integer',
                 description: 'Нова мета: у хвилинах для цілей на час (10 годин = 600), у разах для цілей на рази.',
@@ -153,14 +156,14 @@ function parseAmount(value: unknown): number | null {
 function parseLogDay(value: unknown, now: Date): Date | null | string {
     if (value === undefined || value === null || value === '') return null;
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
-        return '⚠︎ Не зрозумів, у який день це було.';
+        return 'Не зрозумів, у який день це було.';
     }
     const key = value.trim();
     const today = localDateKey(now);
     if (key === today) return null;
-    if (key > today) return '⚠︎ Записати можна лише те, що вже зроблено, а не майбутнє.';
+    if (key > today) return 'Записати можна лише те, що вже зроблено, а не майбутнє.';
     if (key < shiftDayKey(today, -MAX_DAYS_BACK)) {
-        return `⚠︎ Записати можна лише за останні ${formatDays(MAX_DAYS_BACK)}.`;
+        return `Записати можна лише за останні ${formatDays(MAX_DAYS_BACK)}.`;
     }
     const [year, month, day] = key.split('-').map(Number);
     return new Date(year, month - 1, day, 12, 0);
@@ -169,12 +172,12 @@ function parseLogDay(value: unknown, now: Date): Date | null | string {
 /** «1 год 40 хв з 3 год цього тижня, лишилося 1 год 20 хв» або «мету виконано». */
 function describeProgress(goal: GoalWithProgress): string {
     const done = `${formatAmount(goal.unit, goal.done)} з ${formatAmount(goal.unit, goal.target)} ${currentPeriodWord(goal.period)}`;
-    if (goal.done >= goal.target) return `${done}, мету виконано 🎉`;
+    if (goal.done >= goal.target) return `${done}, мету виконано`;
     return `${done}, лишилося ${formatAmount(goal.unit, goal.target - goal.done)}`;
 }
 
 function describeGoal(goal: GoalWithProgress): string {
-    return `• #${goal.id} ${goal.emoji} ${goal.title}: мета ${describeTarget(goal.unit, goal.target, goal.period)}; ${describeProgress(goal)}`;
+    return `• #${goal.id} ${goal.title}: мета ${describeTarget(goal.unit, goal.target, goal.period)}; ${describeProgress(goal)}`;
 }
 
 /** Цілі для системного промпту. null, якщо базу не вдалося відкрити. */
@@ -187,7 +190,7 @@ export async function getGoalsContext(now: Date = new Date()): Promise<string | 
                 ? 'Серії днів зараз немає.'
                 : `Серія: ${formatDays(streak.current)} поспіль${streak.activeToday ? ' (сьогодні вже зараховано)' : ' (сьогодні ще нічого не записано: серія перерветься, якщо нічого не зробити)'}.`;
 
-        return `Цілі користувача: скільки часу або разів на день, тиждень чи місяць хоче приділяти важливому. Тижні рахуються з понеділка, місяці — календарні. Серія днів (🔥) — скільки днів поспіль є хоч один запис для будь-якої цілі.
+        return `Цілі користувача: скільки часу або разів на день, тиждень чи місяць хоче приділяти важливому. Тижні рахуються з понеділка, місяці — календарні. Серія днів — скільки днів поспіль є хоч один запис для будь-якої цілі.
 Щоб створити ціль, виклич ${ADD_GOAL_TOOL.name}; щоб записати зроблене — ${LOG_GOAL_TOOL.name}; щоб скасувати помилковий запис — ${UNDO_GOAL_LOG_TOOL.name}; щоб змінити назву, значок, мету чи період — ${UPDATE_GOAL_TOOL.name}; щоб прибрати ціль — ${DELETE_GOAL_TOOL.name}. Номер цілі бери лише з цього списку.
 Коли користувач розповідає, що зробив щось для цілі зі списку, запиши це. Якщо незрозуміло, скільки часу це забрало, спершу уточни. Якщо підходящої цілі немає, не створюй її сам: запитай, чи додати.
 Регулярні звички на кшталт «спорт 3 рази на тиждень» — це цілі, а не задачі. Разові справи лишай задачами.
@@ -205,7 +208,7 @@ ${streakText}
 
 async function streakNote(): Promise<string> {
     const streak = await getStreak();
-    return streak.current > 0 ? ` 🔥 Серія: ${formatDays(streak.current)}.` : '';
+    return streak.current > 0 ? ` Серія: ${formatDays(streak.current)}.` : '';
 }
 
 /** Виконує виклик інструмента цілей і повертає підтвердження для чату; null, якщо це не інструмент цілей. */
@@ -219,29 +222,29 @@ export async function applyGoalCall(call: ToolCall): Promise<string | null> {
             const unit = call.input.unit;
             const period = call.input.period;
             const target = parseAmount(call.input.target);
-            if (!title) return '⚠︎ Не вдалося додати ціль: немає назви.';
+            if (!title) return 'Не вдалося додати ціль: немає назви.';
             if (!isGoalUnit(unit) || !isGoalPeriod(period) || target === null) {
-                return '⚠︎ Не зрозумів, скільки і як часто треба для цілі.';
+                return 'Не зрозумів, скільки і як часто треба для цілі.';
             }
             // Ціль із такою самою назвою вже є: другу не створюємо, щоб не було дублікатів.
             const existing = findGoalByExactTitle(await listGoals(), title);
             if (existing) {
-                return `🎯 Ціль ${existing.emoji} «${existing.title}» уже є: ${describeTarget(existing.unit, existing.target, existing.period)}.`;
+                return `Ціль «${existing.title}» уже є: ${describeTarget(existing.unit, existing.target, existing.period)}.`;
             }
-            const emoji = (typeof call.input.emoji === 'string' && firstSymbol(call.input.emoji)) || '🎯';
+            const emoji = isBadgeKey(call.input.icon) ? call.input.icon : DEFAULT_GOAL_BADGE;
             const goal = await addGoal({ title, emoji, unit, target: Math.min(target, MAX_AMOUNT[unit] * 31), period });
             refreshStreakReminder();
-            return `🎯 Нова ціль: ${goal.emoji} «${goal.title}», ${describeTarget(goal.unit, goal.target, goal.period)}.`;
+            return `Нова ціль: «${goal.title}», ${describeTarget(goal.unit, goal.target, goal.period)}.`;
         }
 
         const id = parseId(call.input.goal_id);
         const goal = id ? await getGoal(id) : null;
-        if (!id || !goal) return '⚠︎ Такої цілі немає в списку.';
+        if (!id || !goal) return 'Такої цілі немає в списку.';
 
         if (call.name === LOG_GOAL_TOOL.name) {
             const amount = parseAmount(call.input.amount);
-            if (amount === null) return '⚠︎ Не зрозумів, скільки записати.';
-            if (amount > MAX_AMOUNT[goal.unit]) return '⚠︎ Забагато для одного запису, перевір число.';
+            if (amount === null) return 'Не зрозумів, скільки записати.';
+            if (amount > MAX_AMOUNT[goal.unit]) return 'Забагато для одного запису, перевір число.';
             const now = new Date();
             const day = parseLogDay(call.input.day, now);
             if (typeof day === 'string') return day;
@@ -251,18 +254,18 @@ export async function applyGoalCall(call: ToolCall): Promise<string | null> {
             const updated = await getGoal(goal.id);
             const when = day ? ` за ${day.toLocaleDateString('uk-UA', { weekday: 'short', day: 'numeric', month: 'long' })}` : '';
             const progress = updated ? ` ${describeProgress(updated)}.` : '';
-            return `✓ Записав${when} ${formatAmount(goal.unit, amount)}: ${goal.emoji} «${goal.title}».${progress}${await streakNote()}`;
+            return `Записав${when} ${formatAmount(goal.unit, amount)}: «${goal.title}».${progress}${await streakNote()}`;
         }
 
         if (call.name === UPDATE_GOAL_TOOL.name) {
             const title = typeof call.input.title === 'string' ? call.input.title.trim().slice(0, 60) : undefined;
-            const emoji = typeof call.input.emoji === 'string' ? firstSymbol(call.input.emoji) || undefined : undefined;
+            const emoji = isBadgeKey(call.input.icon) ? call.input.icon : undefined;
             const target = call.input.target === undefined ? undefined : parseAmount(call.input.target);
             const period = call.input.period === undefined ? undefined : call.input.period;
-            if (target === null) return '⚠︎ Не зрозумів нову мету.';
-            if (period !== undefined && !isGoalPeriod(period)) return '⚠︎ Не зрозумів новий період.';
+            if (target === null) return 'Не зрозумів нову мету.';
+            if (period !== undefined && !isGoalPeriod(period)) return 'Не зрозумів новий період.';
             if (!title && !emoji && target === undefined && period === undefined) {
-                return '⚠︎ Не зрозумів, що саме змінити в цілі.';
+                return 'Не зрозумів, що саме змінити в цілі.';
             }
             await updateGoal(goal.id, {
                 title: title || undefined,
@@ -272,8 +275,8 @@ export async function applyGoalCall(call: ToolCall): Promise<string | null> {
             });
             refreshStreakReminder();
             const updated = await getGoal(goal.id);
-            if (!updated) return '⚠︎ Не вдалося змінити ціль.';
-            return `✎ Ціль змінено: ${updated.emoji} «${updated.title}», ${describeTarget(updated.unit, updated.target, updated.period)}. ${describeProgress(updated)}.`;
+            if (!updated) return 'Не вдалося змінити ціль.';
+            return `Ціль змінено: «${updated.title}», ${describeTarget(updated.unit, updated.target, updated.period)}. ${describeProgress(updated)}.`;
         }
 
         if (call.name === UNDO_GOAL_LOG_TOOL.name) {
@@ -281,13 +284,13 @@ export async function applyGoalCall(call: ToolCall): Promise<string | null> {
             if (!removed) return `Для «${goal.title}» ще немає записів.`;
             refreshStreakReminder();
             const updated = await getGoal(goal.id);
-            return `↶ Останній запис скасовано: «${goal.title}».${updated ? ` ${describeProgress(updated)}.` : ''}`;
+            return `Останній запис скасовано: «${goal.title}».${updated ? ` ${describeProgress(updated)}.` : ''}`;
         }
 
         await deleteGoal(goal.id);
         refreshStreakReminder();
-        return `🗑 Ціль видалено: «${goal.title}».`;
+        return `Ціль видалено: «${goal.title}».`;
     } catch {
-        return '⚠︎ Не вдалося змінити цілі.';
+        return 'Не вдалося змінити цілі.';
     }
 }

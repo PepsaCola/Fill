@@ -186,7 +186,7 @@ function parseMinutes(value: unknown): number | null {
 
 /**
  * Прив'язка до цілі з виклику: null — ціль не вказано; рядок — помилка для чату.
- * label — підпис для підтвердження, наприклад «📚 Навчання · 45 хв».
+ * label — підпис для підтвердження, наприклад «Навчання · 45 хв».
  */
 async function parseGoalLink(input: Record<string, unknown>): Promise<(TaskGoalLink & { label: string }) | null | string> {
     const hasId = input.goal_id !== undefined && input.goal_id !== null && input.goal_id !== '';
@@ -195,7 +195,7 @@ async function parseGoalLink(input: Record<string, unknown>): Promise<(TaskGoalL
     const goalId = hasId ? parseTaskId(input.goal_id) : null;
     // Ціль, створена в цій самій відповіді, ще не має номера в списку моделі: тоді шукаємо за назвою.
     const goal = (goalId ? await getGoal(goalId) : null) ?? (title ? findGoalByTitle(await listGoals(), title) : undefined);
-    if (!goal) return title ? `⚠︎ Не знайшов ціль «${title}».` : '⚠︎ Такої цілі немає в списку.';
+    if (!goal) return title ? `Не знайшов ціль «${title}».` : 'Такої цілі немає в списку.';
     const amount = goalLinkAmount(goal, parseMinutes(input.goal_minutes));
     return { goalId: goal.id, amount, label: describeGoalLink(goal, amount) };
 }
@@ -277,10 +277,10 @@ ${openText}${doneText}
 async function permissionWarning(): Promise<string> {
     const permission = await ensureNotificationPermission();
     if (permission === 'denied') {
-        return '\n⚠︎ Сповіщення вимкнені, тому нагадування не прийде. Увімкни їх у Параметрах iPhone для Expo Go.';
+        return '\nСповіщення вимкнені, тому нагадування не прийде. Увімкни їх у Параметрах iPhone для Expo Go.';
     }
     if (permission === 'unsupported') {
-        return '\n⚠︎ У браузері нагадування не приходять: вони працюють у застосунку на телефоні.';
+        return '\nУ браузері нагадування не приходять: вони працюють у застосунку на телефоні.';
     }
     return '';
 }
@@ -292,7 +292,7 @@ async function permissionWarning(): Promise<string> {
 function resolveRemindAt(remindAt: number, repeat: TaskRepeat | null): number | string {
     const now = Date.now();
     if (repeat) return nextOccurrence(remindAt, repeat, now);
-    return remindAt > now ? remindAt : '⚠︎ Цей час уже минув, назви інший.';
+    return remindAt > now ? remindAt : 'Цей час уже минув, назви інший.';
 }
 
 async function changed(): Promise<void> {
@@ -307,9 +307,9 @@ export async function applyTaskCall(call: ToolCall): Promise<string | null> {
             const dueDate = parseDueDate(call.input.due_date);
             const parsedRemindAt = parseRemindAt(call.input.remind_at);
             const repeat = parseRepeat(call.input.repeat);
-            if (!title) return '⚠︎ Не вдалося додати задачу: немає назви.';
-            if (dueDate === undefined) return '⚠︎ Не зрозумів дату задачі.';
-            if (parsedRemindAt === undefined) return '⚠︎ Не зрозумів час нагадування.';
+            if (!title) return 'Не вдалося додати задачу: немає назви.';
+            if (dueDate === undefined) return 'Не зрозумів дату задачі.';
+            if (parsedRemindAt === undefined) return 'Не зрозумів час нагадування.';
 
             let remindAt: number | null = null;
             if (parsedRemindAt !== null) {
@@ -328,13 +328,13 @@ export async function applyTaskCall(call: ToolCall): Promise<string | null> {
             const task = await addTask({ title, dueDate, notes, remindAt, repeat, goal });
             await changed();
 
-            const goalText = goal ? `\n🎯 Коли виконаєш, зарахую в ціль: ${goal.label}.` : '';
+            const goalText = goal ? `\nКоли виконаєш, зарахую в ціль: ${goal.label}.` : '';
             if (task.remindAt !== null) {
                 const repeatText = task.repeat ? `, ${describeRepeat(task.repeat, task.remindAt)}` : '';
-                return `⏰ Нагадаю ${formatReminderWhen(task.remindAt)}${repeatText}: «${task.title}».${goalText}${warning}`;
+                return `Нагадаю ${formatReminderWhen(task.remindAt)}${repeatText}: «${task.title}».${goalText}${warning}`;
             }
             const due = task.dueDate ? ` (${formatDueDate(task.dueDate, localDateKey(new Date()))})` : '';
-            return `✓ Задачу додано: «${task.title}»${due}.${goalText}`;
+            return `Задачу додано: «${task.title}»${due}.${goalText}`;
         }
 
         const id = parseTaskId(call.input.task_id);
@@ -346,16 +346,16 @@ export async function applyTaskCall(call: ToolCall): Promise<string | null> {
         if (!isTaskTool) return null;
 
         const task = id ? await getTask(id) : null;
-        if (!id || !task) return '⚠︎ Такої задачі немає в списку.';
+        if (!id || !task) return 'Такої задачі немає в списку.';
 
         if (call.name === SET_TASK_REMINDER_TOOL.name) {
             if (call.input.remove === true) {
                 await setTaskReminder(id, null, null);
                 await changed();
-                return `🔕 Нагадування прибрано: «${task.title}».`;
+                return `Нагадування прибрано: «${task.title}».`;
             }
             const parsed = parseRemindAt(call.input.remind_at);
-            if (parsed === undefined || parsed === null) return '⚠︎ Не зрозумів час нагадування.';
+            if (parsed === undefined || parsed === null) return 'Не зрозумів час нагадування.';
             const repeat = parseRepeat(call.input.repeat);
             const resolved = resolveRemindAt(parsed, repeat);
             if (typeof resolved === 'string') return resolved;
@@ -363,19 +363,19 @@ export async function applyTaskCall(call: ToolCall): Promise<string | null> {
             await setTaskReminder(id, resolved, repeat);
             await changed();
             const repeatText = repeat ? `, ${describeRepeat(repeat, resolved)}` : '';
-            return `⏰ Нагадаю ${formatReminderWhen(resolved)}${repeatText}: «${task.title}».${warning}`;
+            return `Нагадаю ${formatReminderWhen(resolved)}${repeatText}: «${task.title}».${warning}`;
         }
 
         if (call.name === SET_TASK_GOAL_TOOL.name) {
             if (call.input.remove === true) {
                 await setTaskGoal(id, null);
-                return `🎯 Задачу «${task.title}» відв’язано від цілі.`;
+                return `Задачу «${task.title}» відв’язано від цілі.`;
             }
             const goal = await parseGoalLink(call.input);
-            if (goal === null) return '⚠︎ Не зрозумів, до якої цілі прив’язати задачу.';
+            if (goal === null) return 'Не зрозумів, до якої цілі прив’язати задачу.';
             if (typeof goal === 'string') return goal;
             await setTaskGoal(id, goal);
-            return `🎯 «${task.title}»: коли виконаєш, зарахую в ціль ${goal.label}.`;
+            return `«${task.title}»: коли виконаєш, зарахую в ціль ${goal.label}.`;
         }
 
         if (call.name === COMPLETE_TASK_TOOL.name) {
@@ -384,17 +384,17 @@ export async function applyTaskCall(call: ToolCall): Promise<string | null> {
             if (result.kind === 'already') return `Задача «${task.title}» уже була виконана.`;
             // Виконана задача сама зараховується в ціль: кажемо, куди саме.
             const goal = task.goalId !== null ? await getGoal(task.goalId) : null;
-            const goalText = goal ? ` 🎯 +${formatAmount(goal.unit, task.goalAmount ?? 1)} до «${goal.title}».` : '';
+            const goalText = goal ? ` +${formatAmount(goal.unit, task.goalAmount ?? 1)} до «${goal.title}».` : '';
             if (result.kind === 'next') {
-                return `✓ Виконано: «${task.title}».${goalText} Наступне нагадування ${formatReminderWhen(result.remindAt)}.`;
+                return `Виконано: «${task.title}».${goalText} Наступне нагадування ${formatReminderWhen(result.remindAt)}.`;
             }
-            return `✓ Виконано: «${task.title}».${goalText}`;
+            return `Виконано: «${task.title}».${goalText}`;
         }
 
         await deleteTask(id);
         await changed();
-        return `🗑 Задачу видалено: «${task.title}».`;
+        return `Задачу видалено: «${task.title}».`;
     } catch {
-        return '⚠︎ Не вдалося змінити список задач.';
+        return 'Не вдалося змінити список задач.';
     }
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { Badge } from '@/components/ui/badge';
 import { DayStepper } from '@/components/ui/day-stepper';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
 import { formatAmount, shiftDayKey } from '@/features/goals/goal-progress';
@@ -56,7 +57,7 @@ export function DayLogs({ day, version, busy, onDelete, onMove }: Props) {
                     return (
                         <View key={log.id} style={styles.item}>
                             <View style={styles.row}>
-                                <Text style={styles.emoji}>{log.emoji}</Text>
+                                <Badge value={log.emoji} fallback="flag" size={26} />
                                 <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>
                                     {log.title}
                                 </Text>
@@ -160,9 +161,6 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: Spacing.two,
     },
-    emoji: {
-        fontSize: 18,
-    },
     title: {
         flex: 1,
         fontFamily: Fonts.bold,
@@ -175,7 +173,7 @@ const styles = StyleSheet.create({
     actions: {
         flexDirection: 'row',
         gap: Spacing.four,
-        paddingLeft: 26,
+        paddingLeft: 26 + Spacing.two,
     },
     textButton: {
         fontFamily: Fonts.bold,

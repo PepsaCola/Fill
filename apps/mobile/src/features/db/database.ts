@@ -1,9 +1,11 @@
 import * as SQLite from 'expo-sqlite';
 import { Platform } from 'react-native';
 
+import { DEFAULT_CATEGORY_BADGE, DEFAULT_GOAL_BADGE, toBadge } from '@/features/badges/badges';
+
 // Локальна база Fill. Усі дані лишаються на пристрої.
 const DATABASE_NAME = 'fill.db';
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 10;
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
@@ -97,20 +99,20 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
             // Початкові категорії: їх можна буде змінити або додати свої.
             const now = Date.now();
             const defaults: [string, string, string][] = [
-                ['expense', 'Продукти', '🛒'],
-                ['expense', 'Кафе', '🍽️'],
-                ['expense', 'Транспорт', '🚌'],
-                ['expense', 'Житло', '🏠'],
-                ['expense', "Зв'язок", '📱'],
-                ['expense', "Здоров'я", '💊'],
-                ['expense', 'Одяг', '👕'],
-                ['expense', 'Розваги', '🎉'],
-                ['expense', 'Подарунки', '🎁'],
-                ['expense', 'Інше', '📦'],
-                ['income', 'Зарплата', '💼'],
-                ['income', 'Підробіток', '💻'],
-                ['income', 'Подарунки', '🎁'],
-                ['income', 'Інше', '📦'],
+                ['expense', 'Продукти', 'cart'],
+                ['expense', 'Кафе', 'food'],
+                ['expense', 'Транспорт', 'bus'],
+                ['expense', 'Житло', 'home'],
+                ['expense', "Зв'язок", 'phone'],
+                ['expense', "Здоров'я", 'pill'],
+                ['expense', 'Одяг', 'clothes'],
+                ['expense', 'Розваги', 'party'],
+                ['expense', 'Подарунки', 'gift'],
+                ['expense', 'Інше', 'box'],
+                ['income', 'Зарплата', 'work'],
+                ['income', 'Підробіток', 'laptop'],
+                ['income', 'Подарунки', 'gift'],
+                ['income', 'Інше', 'box'],
             ];
             for (const [index, [kind, title, emoji]] of defaults.entries()) {
                 await db.runAsync(
@@ -133,6 +135,84 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
                 ALTER TABLE goal_logs ADD COLUMN task_id INTEGER REFERENCES tasks (id) ON DELETE SET NULL;
                 CREATE INDEX tasks_goal ON tasks (goal_id);
                 CREATE INDEX goal_logs_task ON goal_logs (task_id);
+            `);
+        }
+        if (version < 6) {
+            // Витрати в іншій валюті: amount і currency лишаються в гривнях (для підсумків і бюджетів),
+            // а сума й валюта, як їх ввели, зберігаються окремо.
+            await db.execAsync(`
+                ALTER TABLE money_entries ADD COLUMN original_amount INTEGER;
+                ALTER TABLE money_entries ADD COLUMN original_currency TEXT;
+            `);
+        }
+        if (version < 7) {
+            // Кілька чатів: самі чати й повідомлення в них.
+            // title — назва чату; null, поки користувач нічого не написав.
+            // event_proposal — картка події календаря у вигляді JSON.
+            await db.execAsync(`
+                CREATE TABLE chats (
+                                       id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                       title TEXT,
+                                       created_at INTEGER NOT NULL,
+                                       updated_at INTEGER NOT NULL
+                );
+                CREATE TABLE chat_messages (
+                                               id TEXT PRIMARY KEY,
+                                               chat_id INTEGER NOT NULL REFERENCES chats (id) ON DELETE CASCADE,
+                                               role TEXT NOT NULL,
+                                               text TEXT NOT NULL,
+                                               created_at INTEGER NOT NULL,
+                                               is_error INTEGER NOT NULL DEFAULT 0,
+                                               event_proposal TEXT
+                );
+                CREATE INDEX chat_messages_chat ON chat_messages (chat_id, created_at);
+                CREATE INDEX chats_updated ON chats (updated_at);
+            `);
+        }
+        if (version < 8) {
+            // Секції, щоб групувати чати. Чат без секції показується в «Недавніх».
+            await db.execAsync(`
+                CREATE TABLE chat_sections (
+                                               id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                               title TEXT NOT NULL,
+                                               sort_order INTEGER NOT NULL DEFAULT 0,
+                                               created_at INTEGER NOT NULL
+                );
+                ALTER TABLE chats ADD COLUMN section_id INTEGER REFERENCES chat_sections (id) ON DELETE SET NULL;
+                CREATE INDEX chats_section ON chats (section_id);
+            `);
+        }
+        if (version < 9) {
+            // Значки цілей і категорій: замість емодзі зберігаємо ключ іконки з набору.
+            // Емодзі, якого немає в наборі, стає прапорцем (ціль) або коробкою (категорія).
+            const goals = await db.getAllAsync<{ id: number; emoji: string }>('SELECT id, emoji FROM goals');
+            for (const goal of goals) {
+                await db.runAsync('UPDATE goals SET emoji = ? WHERE id = ?', toBadge(goal.emoji, DEFAULT_GOAL_BADGE), goal.id);
+            }
+            const categories = await db.getAllAsync<{ id: number; emoji: string }>('SELECT id, emoji FROM money_categories');
+            for (const category of categories) {
+                await db.runAsync(
+                    'UPDATE money_categories SET emoji = ? WHERE id = ?',
+                    toBadge(category.emoji, DEFAULT_CATEGORY_BADGE),
+                    category.id,
+                );
+            }
+        }
+        if (version < 10) {
+            // Імпорт виписок: import_key — відбиток операції з виписки, щоб повторний імпорт не дублював записи.
+            // У записів, доданих вручну, він порожній (у SQLite кілька NULL в унікальному індексі дозволені).
+            // money_rules — вивчені правила «опис з виписки → категорія».
+            await db.execAsync(`
+                ALTER TABLE money_entries ADD COLUMN import_key TEXT;
+                CREATE UNIQUE INDEX money_entries_import ON money_entries (import_key);
+                CREATE TABLE money_rules (
+                                             id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                             kind TEXT NOT NULL,
+                                             pattern TEXT NOT NULL,
+                                             category_id INTEGER NOT NULL REFERENCES money_categories (id) ON DELETE CASCADE,
+                                             created_at INTEGER NOT NULL,
+                                             UNIQUE (kind, pattern)
+                );
             `);
         }
         await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);

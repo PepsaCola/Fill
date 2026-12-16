@@ -1,7 +1,7 @@
 import { getDatabase } from '@/features/db/database';
 import { findGoalByExactTitle } from '@/features/goals/goal-match';
 
-import { type EntryKind, isEntryKind } from './money-format';
+import { type Currency, type EntryKind, isEntryKind } from './money-format';
 
 export type MoneyCategory = {
     id: number;
@@ -18,6 +18,8 @@ export type MoneyEntry = {
     /** Сума в копійках. */
     amount: number;
     currency: string;
+    /** Сума й валюта, як їх ввели, якщо не в гривнях; null — запис у гривнях. */
+    original: { amount: number; currency: string } | null;
     categoryId: number | null;
     /** Назва й значок категорії; для видаленої категорії — «Без категорії». */
     categoryTitle: string;
@@ -125,17 +127,23 @@ export async function archiveCategory(id: number): Promise<void> {
 
 export async function addEntry(input: {
     kind: EntryKind;
+    /** Сума в копійках гривні: з неї рахуються підсумки й бюджети. */
     amount: number;
     categoryId: number | null;
     note?: string;
     day: string;
+    /** Якщо вводили в іншій валюті: сума в її центах і сама валюта. */
+    original?: { amount: number; currency: Currency } | null;
 }): Promise<number> {
     const db = await getDatabase();
+    const original = input.original && input.original.currency !== 'UAH' ? input.original : null;
     const result = await db.runAsync(
-        `INSERT INTO money_entries (kind, amount, currency, category_id, note, day, created_at)
-         VALUES (?, ?, 'UAH', ?, ?, ?, ?)`,
+        `INSERT INTO money_entries (kind, amount, currency, original_amount, original_currency, category_id, note, day, created_at)
+         VALUES (?, ?, 'UAH', ?, ?, ?, ?, ?, ?)`,
         input.kind,
         Math.round(input.amount),
+        original ? Math.round(original.amount) : null,
+        original?.currency ?? null,
         input.categoryId,
         input.note?.trim() || null,
         input.day,
@@ -157,6 +165,8 @@ export async function listEntries(from: string, to: string): Promise<MoneyEntry[
         kind: string;
         amount: number;
         currency: string;
+        original_amount: number | null;
+        original_currency: string | null;
         category_id: number | null;
         title: string | null;
         emoji: string | null;
@@ -164,11 +174,12 @@ export async function listEntries(from: string, to: string): Promise<MoneyEntry[
         day: string;
         created_at: number;
     }>(
-        `SELECT e.id, e.kind, e.amount, e.currency, e.category_id, c.title, c.emoji, e.note, e.day, e.created_at
-           FROM money_entries e
-           LEFT JOIN money_categories c ON c.id = e.category_id
-          WHERE e.day BETWEEN ? AND ?
-          ORDER BY e.day DESC, e.created_at DESC, e.id DESC`,
+        `SELECT e.id, e.kind, e.amount, e.currency, e.original_amount, e.original_currency,
+                e.category_id, c.title, c.emoji, e.note, e.day, e.created_at
+         FROM money_entries e
+                  LEFT JOIN money_categories c ON c.id = e.category_id
+         WHERE e.day BETWEEN ? AND ?
+         ORDER BY e.day DESC, e.created_at DESC, e.id DESC`,
         from,
         to,
     );
@@ -177,9 +188,14 @@ export async function listEntries(from: string, to: string): Promise<MoneyEntry[
         kind: isEntryKind(row.kind) ? row.kind : 'expense',
         amount: row.amount,
         currency: row.currency,
+        original:
+            row.original_amount !== null && row.original_currency
+                ? { amount: row.original_amount, currency: row.original_currency }
+                : null,
         categoryId: row.category_id,
         categoryTitle: row.title ?? 'Без категорії',
-        categoryEmoji: row.emoji ?? '💸',
+        // Запис без категорії: значок «інше».
+        categoryEmoji: row.emoji ?? 'box',
         note: row.note,
         day: row.day,
         createdAt: row.created_at,

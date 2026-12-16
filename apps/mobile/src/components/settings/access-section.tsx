@@ -76,7 +76,7 @@ export function AccessSection() {
     return (
         <View style={styles.container}>
             <ToggleRow
-                title="📅 Календар"
+                title="Календар"
                 hint="Fill бачить події на найближчі 7 днів і пропонує зміни, які ти підтверджуєш."
                 value={calendarOn ?? false}
                 disabled={calendarOn === null || isBusy}

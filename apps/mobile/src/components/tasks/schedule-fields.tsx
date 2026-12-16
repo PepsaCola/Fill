@@ -82,7 +82,8 @@ export function ScheduleFields({ value, onChange, extra }: Props) {
                 <Chip label="Сьогодні" selected={day === today} onPress={() => pickDay(today)} />
                 <Chip label="Завтра" selected={day === tomorrow} onPress={() => pickDay(tomorrow)} />
                 <Chip
-                    label={isOtherDay ? `📅 ${describeDay(day)}` : '📅 Інший день'}
+                    label={isOtherDay ? describeDay(day) : 'Інший день'}
+                    icon="calendar"
                     selected={isOtherDay}
                     onPress={() => setDateOpen(true)}
                 />
@@ -91,7 +92,8 @@ export function ScheduleFields({ value, onChange, extra }: Props) {
 
             <View style={styles.chips}>
                 <Chip
-                    label={clock ? `⏰ ${formatClock(clock.hour, clock.minute)}` : '⏰ Нагадати'}
+                    label={clock ? formatClock(clock.hour, clock.minute) : 'Нагадати'}
+                    icon="alarm"
                     selected={clock !== null}
                     onPress={() => setTimeOpen(true)}
                 />
