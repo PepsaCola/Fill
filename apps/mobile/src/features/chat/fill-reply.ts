@@ -13,6 +13,15 @@ import {
 } from '@/features/calendar/event-proposal';
 import { GOAL_TOOLS, applyGoalCall, getGoalsContext } from '@/features/goals/goal-tools';
 import { loadStreakReminderSettings } from '@/features/goals/streak-reminder';
+import { getChatSummariesContext, refreshChatSummaries } from '@/features/memory/chat-summaries';
+import { loadMemorySettings } from '@/features/memory/memory-settings';
+import {
+    MEMORY_TOOLS,
+    applyMemoryCall,
+    getMemoryContext,
+    rememberClaimWarning,
+} from '@/features/memory/memory-tools';
+import { loadStatementReminderSettings } from '@/features/money/import/statement-reminder';
 import { MONEY_TOOLS, applyMoneyCall, getMoneyContext } from '@/features/money/money-tools';
 import {
     UPDATE_INITIATIVE_TOOL,
@@ -25,7 +34,7 @@ import { TASK_TOOLS, applyTaskCall, getTasksContext } from '@/features/tasks/tas
 import { buildSystemPrompt } from './fill-prompt';
 import type { ChatMessage } from './types';
 
-// Скільки останніх повідомлень надсилати моделі. Довгу пам'ять додамо пізніше.
+// Скільки останніх повідомлень надсилати моделі. Давніше Fill знає з довгої пам'яті.
 const MAX_HISTORY = 40;
 
 export type FillReply = {
@@ -91,15 +100,23 @@ function toCalendarProposal(
 
 export async function getFillReply(settings: AiSettings, history: ChatMessage[]): Promise<FillReply> {
     const now = new Date();
-    // Календар, задачі, цілі й гроші читаємо перед кожною відповіддю, щоб Fill бачив актуальний стан.
-    const [snapshot, tasks, goals, money, morning, streakReminder] = await Promise.all([
+    // Календар, задачі, цілі, гроші й пам'ять читаємо перед кожною відповіддю, щоб Fill бачив актуальний стан.
+    const memorySettings = await loadMemorySettings();
+    const userMessages = history.filter((message) => message.role === 'user').length;
+    // Підсумки інших чатів: у новому чаті спершу дочікуємося їх, щоб Fill знав, про що говорили раніше.
+    if (memorySettings.enabled) await refreshChatSummaries(settings, userMessages);
+    const [snapshot, tasks, goals, money, morning, streakReminder, statementReminder, facts, pastChats] = await Promise.all([
         getCalendarSnapshot(now),
         getTasksContext(now),
         getGoalsContext(now),
         getMoneyContext(now),
         loadMorningSettings(),
         loadStreakReminderSettings(),
+        loadStatementReminderSettings(),
+        getMemoryContext(memorySettings),
+        memorySettings.enabled ? getChatSummariesContext() : Promise.resolve(null),
     ]);
+    const memory = facts !== null && pastChats ? `${facts}\n\n${pastChats}` : facts;
 
     const tools: ToolDefinition[] = [UPDATE_INITIATIVE_TOOL];
     // Пропонувати зміни календаря Fill може лише тоді, коли доступ до календаря увімкнено.
@@ -108,6 +125,9 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
     if (tasks !== null) tools.push(...TASK_TOOLS);
     if (goals !== null) tools.push(...GOAL_TOOLS);
     if (money !== null) tools.push(...MONEY_TOOLS);
+    // Записувати в пам'ять можна, лише коли вона ввімкнена й база доступна.
+    const memoryTools = memorySettings.enabled && memory !== null;
+    if (memoryTools) tools.push(...MEMORY_TOOLS);
 
     const reply = await sendChat(settings, {
         system: buildSystemPrompt({
@@ -116,7 +136,8 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
             tasks,
             goals,
             money,
-            initiatives: describeInitiatives(morning, streakReminder),
+            initiatives: describeInitiatives(morning, streakReminder, statementReminder),
+            memory,
         }),
         messages: toChatTurns(history),
         tools,
@@ -129,6 +150,11 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
     for (const call of reply.toolCalls) {
         if (call.name === UPDATE_INITIATIVE_TOOL.name) {
             notes.push(await applyInitiativeCall(call.input));
+            continue;
+        }
+        const memoryNote = await applyMemoryCall(call);
+        if (memoryNote) {
+            notes.push(memoryNote);
             continue;
         }
         const calendarResult = snapshot ? toCalendarProposal(call, snapshot) : null;
@@ -152,6 +178,10 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
         }
         const taskNote = await applyTaskCall(call);
         if (taskNote) notes.push(taskNote);
+    }
+    if (memoryTools) {
+        const warning = rememberClaimWarning(reply.text, reply.toolCalls);
+        if (warning) notes.push(warning);
     }
 
     let text = [reply.text, ...notes].filter(Boolean).join('\n\n');

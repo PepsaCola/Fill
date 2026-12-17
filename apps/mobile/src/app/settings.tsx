@@ -13,6 +13,7 @@ import {
 
 import { AccessSection } from '@/components/settings/access-section';
 import { InitiativesSection } from '@/components/settings/initiatives-section';
+import { MemorySection } from '@/components/settings/memory-section';
 import { ModelPicker } from '@/components/settings/model-picker';
 import { Chip, SettingsSection, TextLink, settingsText } from '@/components/settings/settings-section';
 import { Button3D } from '@/components/ui/button-3d';
@@ -197,6 +198,13 @@ export default function SettingsScreen() {
                     title="Ініціативи Fill"
                     description="Що Fill робить сам, без запиту. Кожну можна вимкнути.">
                     <InitiativesSection />
+                </SettingsSection>
+
+                <SettingsSection
+                    icon="brain"
+                    title="Пам’ять"
+                    description="Що Fill знає про тебе з розмов. Видно в усіх чатах.">
+                    <MemorySection />
                 </SettingsSection>
             </View>
         </ScrollView>

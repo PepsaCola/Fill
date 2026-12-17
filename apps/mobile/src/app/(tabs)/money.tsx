@@ -8,17 +8,20 @@ import { BudgetCard } from '@/components/money/budget-card';
 import { type BudgetChanges, BudgetSheet } from '@/components/money/budget-sheet';
 import { CategoryStats } from '@/components/money/category-stats';
 import { type EntryDraft, EntryForm } from '@/components/money/entry-form';
+import { SubscriptionsPanel } from '@/components/money/subscriptions-panel';
 import { Chip } from '@/components/settings/settings-section';
 import { Badge } from '@/components/ui/badge';
 import { Button3D } from '@/components/ui/button-3d';
 import { DateSheet } from '@/components/ui/date-sheet';
 import { RoundButton } from '@/components/ui/round-button';
+import { type SegmentOption, Segmented } from '@/components/ui/segmented';
 import { Depth, Fonts, MaxContentWidth, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
 import { confirmAction } from '@/features/chat/confirm';
 import { customRange, reportRange, shiftCustomRange } from '@/features/goals/goal-report';
 import { budgetProgress } from '@/features/money/money-budget';
 import { type EntryKind, formatEntryAmount, formatMoney } from '@/features/money/money-format';
 import { categoryStats } from '@/features/money/money-stats';
+import { recordSubscriptionCharges } from '@/features/money/subscription-charges';
 import {
     type MoneyCategory,
     type MoneyEntry,
@@ -37,6 +40,15 @@ import { popIn, softFade, usePopIn } from '@/lib/motion';
 
 // Як далеко в минуле можна гортати місяці.
 const MAX_MONTHS_BACK = 24;
+
+/** Розділи вкладки: огляд місяця, список записів і підписки. */
+type MoneySection = 'overview' | 'entries' | 'subscriptions';
+
+const SECTIONS: SegmentOption<MoneySection>[] = [
+    { value: 'overview', label: 'Огляд' },
+    { value: 'entries', label: 'Записи' },
+    { value: 'subscriptions', label: 'Підписки' },
+];
 
 /** Рядок списку: заголовок дня або сам запис. */
 type ListItem =
@@ -200,6 +212,7 @@ export default function MoneyScreen() {
     const theme = useTheme();
     const { width } = useWindowDimensions();
     const wide = width >= WideBreakpoint;
+    const [section, setSection] = useState<MoneySection>('overview');
     const [offset, setOffset] = useState(0);
     // Свій період, вибраний у календарі; null — гортаємо місяці.
     const [custom, setCustom] = useState<{ start: string; end: string } | null>(null);
@@ -238,6 +251,8 @@ export default function MoneyScreen() {
 
     const reload = useCallback(async () => {
         try {
+            // Списання підписок, день яких настав, з'являються в записах самі.
+            await recordSubscriptionCharges().catch(() => 0);
             const [list, previousList, expenseCategories] = await Promise.all([
                 listEntries(range.start, range.end),
                 listEntries(previousRange.start, previousRange.end),
@@ -321,6 +336,9 @@ export default function MoneyScreen() {
                         Витрати й доходи, щоб бачити, куди йдуть гроші
                     </Text>
                 </View>
+                <View style={styles.sections}>
+                    <Segmented options={SECTIONS} value={section} onChange={setSection} />
+                </View>
 
                 {entries === null ? (
                     <View style={styles.center}>
@@ -329,58 +347,76 @@ export default function MoneyScreen() {
                 ) : (
                     <FlatList
                         style={styles.list}
-                        data={items}
+                        // В огляді лише картки над списком, самі записи — у розділі «Записи».
+                        data={section === 'entries' ? items : []}
                         keyExtractor={(item) => item.key}
                         keyboardShouldPersistTaps="handled"
                         contentContainerStyle={styles.listContent}
                         ListHeaderComponent={
-                            <View style={styles.listHeader}>
-                                <MonthSummary
-                                    label={range.label}
-                                    isCustom={custom !== null}
-                                    income={totals.income}
-                                    expense={totals.expense}
-                                    canGoBack={canGoBack}
-                                    canGoForward={canGoForward}
-                                    onBack={goBack}
-                                    onForward={goForward}
-                                    onMonth={() => {
-                                        setCustom(null);
-                                        setOffset(0);
-                                    }}
-                                    onPickPeriod={() => setPickerOpen(true)}
-                                />
-                                {error ? (
-                                    <Text style={[styles.error, { color: theme.danger }]}>{error}</Text>
-                                ) : undefined}
-                                {adding ? (
-                                    <Animated.View key={adding} entering={popIn()}>
-                                        <EntryForm
-                                            kind={adding}
-                                            busy={isBusy}
-                                            onSave={handleSave}
-                                            onCancel={() => setAdding(null)}
-                                            onCategoriesChange={() => void reload()}
+                            section === 'subscriptions' ? (
+                                <View style={styles.listHeader}>
+                                    <SubscriptionsPanel />
+                                </View>
+                            ) : (
+                                <View style={styles.listHeader}>
+                                    <MonthSummary
+                                        label={range.label}
+                                        isCustom={custom !== null}
+                                        income={totals.income}
+                                        expense={totals.expense}
+                                        canGoBack={canGoBack}
+                                        canGoForward={canGoForward}
+                                        onBack={goBack}
+                                        onForward={goForward}
+                                        onMonth={() => {
+                                            setCustom(null);
+                                            setOffset(0);
+                                        }}
+                                        onPickPeriod={() => setPickerOpen(true)}
+                                    />
+                                    {error ? (
+                                        <Text style={[styles.error, { color: theme.danger }]}>{error}</Text>
+                                    ) : undefined}
+                                    {adding ? (
+                                        <Animated.View key={adding} entering={popIn()}>
+                                            <EntryForm
+                                                kind={adding}
+                                                busy={isBusy}
+                                                onSave={handleSave}
+                                                onCancel={() => setAdding(null)}
+                                                onCategoriesChange={() => void reload()}
+                                            />
+                                        </Animated.View>
+                                    ) : (
+                                        <View style={styles.addRow}>
+                                            <Button3D flex title="− Витрата" variant="highlight" onPress={() => setAdding('expense')} />
+                                            <Button3D flex title="+ Дохід" variant="secondary" onPress={() => setAdding('income')} />
+                                        </View>
+                                    )}
+                                    {section === 'entries' ? (
+                                        <Button3D
+                                            title="Імпорт виписки"
+                                            icon="folder"
+                                            variant="secondary"
+                                            onPress={() => router.push('/money-import')}
                                         />
-                                    </Animated.View>
-                                ) : (
-                                    <View style={styles.addRow}>
-                                        <Button3D flex title="− Витрата" variant="highlight" onPress={() => setAdding('expense')} />
-                                        <Button3D flex title="+ Дохід" variant="secondary" onPress={() => setAdding('income')} />
-                                    </View>
-                                )}
-                                <Button3D
-                                    title="Імпорт виписки"
-                                    icon="folder"
-                                    variant="secondary"
-                                    onPress={() => router.push('/money-import')}
-                                />
-                                {/* Ліміти — місячні, тож для свого періоду картки бюджетів немає. */}
-                                {custom ? undefined : <BudgetCard items={budgets} onEdit={() => setBudgetsOpen(true)} />}
-                                {stats.rows.length > 0 ? (
-                                    <CategoryStats stats={stats} previousLabel={previousRange.label} />
-                                ) : undefined}
-                            </View>
+                                    ) : (
+                                        <>
+                                            {/* Ліміти — місячні, тож для свого періоду картки бюджетів немає. */}
+                                            {custom ? undefined : (
+                                                <BudgetCard items={budgets} onEdit={() => setBudgetsOpen(true)} />
+                                            )}
+                                            {stats.rows.length > 0 ? (
+                                                <CategoryStats stats={stats} previousLabel={previousRange.label} />
+                                            ) : (
+                                                <Text style={[styles.hint, { color: theme.textSecondary }]}>
+                                                    Коли з’являться витрати, тут буде видно, куди пішли гроші.
+                                                </Text>
+                                            )}
+                                        </>
+                                    )}
+                                </View>
+                            )
                         }
                         renderItem={({ item }) =>
                             item.type === 'day' ? (
@@ -390,7 +426,7 @@ export default function MoneyScreen() {
                             )
                         }
                         ListEmptyComponent={
-                            adding ? undefined : (
+                            adding || section !== 'entries' ? undefined : (
                                 <Animated.View entering={softFade()} style={styles.empty}>
                                     <Text style={[styles.emptyTitle, { color: theme.text }]}>
                                         {custom
@@ -407,7 +443,7 @@ export default function MoneyScreen() {
                             )
                         }
                         ListFooterComponent={
-                            items.length > 0 ? (
+                            section === 'entries' && items.length > 0 ? (
                                 <Text style={[styles.hint, { color: theme.textSecondary }]}>
                                     Утримуй запис, щоб видалити його.
                                 </Text>
@@ -458,6 +494,9 @@ const styles = StyleSheet.create({
     },
     header: {
         paddingTop: Spacing.two,
+        paddingBottom: Spacing.two,
+    },
+    sections: {
         paddingBottom: Spacing.two,
     },
     title: {

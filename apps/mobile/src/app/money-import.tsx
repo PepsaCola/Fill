@@ -2,14 +2,30 @@ import { Stack, router } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { CategoryPickSheet } from '@/components/money/category-pick-sheet';
+import { Badge } from '@/components/ui/badge';
 import { Button3D } from '@/components/ui/button-3d';
 import { Icon } from '@/components/ui/icon';
 import { Depth, Fonts, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
-import { type ImportDraft, addImportedEntries, findImportedKeys } from '@/features/money/import/import-repo';
+import {
+    type CategorizeContext,
+    type GuessSource,
+    TRANSFER_CATEGORY,
+    guessCategory,
+    isTransfer,
+} from '@/features/money/import/categorize';
+import {
+    type ImportDraft,
+    addImportedEntries,
+    findImportedKeys,
+    listRules,
+    normalizeDescription,
+    saveRule,
+} from '@/features/money/import/import-repo';
 import { type ImportedRow, parseMonobankCsv } from '@/features/money/import/monobank';
 import { pickStatementFile } from '@/features/money/import/pick-file';
 import { type EntryKind, formatMoney } from '@/features/money/money-format';
-import { listCategories } from '@/features/money/money-repo';
+import { type MoneyCategory, addCategory, listCategories } from '@/features/money/money-repo';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDayShort } from '@/lib/day-key';
 import { successHaptic, tapHaptic } from '@/lib/haptics';
@@ -22,20 +38,54 @@ const SCREEN_OPTIONS = {
     headerBackTitle: 'Назад',
 } as const;
 
-/** Операція в перегляді: чи вона вже є в базі і чи вибрана для імпорту. */
-type PreviewRow = ImportedRow & { duplicate: boolean; selected: boolean };
+/** Операція в перегляді: чи вона вже є в базі, чи вибрана і в яку категорію піде. */
+type PreviewRow = ImportedRow & {
+    duplicate: boolean;
+    selected: boolean;
+    categoryId: number | null;
+    source: GuessSource;
+    /** Категорію змінив користувач: після імпорту Fill запам'ятає це як правило. */
+    manual: boolean;
+};
 
 type Phase =
     | { type: 'idle' }
-    | { type: 'preview'; fileName: string; rows: PreviewRow[]; skipped: number }
-    | { type: 'done'; added: number };
-
-/** Категорія «Інше» для витрат чи доходів: поки що всі операції з виписки йдуть туди. */
-async function fallbackCategoryId(kind: EntryKind): Promise<number | null> {
-    const categories = await listCategories(kind);
-    const other = categories.find((category) => category.emoji === 'box') ?? categories[categories.length - 1];
-    return other?.id ?? null;
+    | {
+    type: 'preview';
+    fileName: string;
+    rows: PreviewRow[];
+    skipped: number;
+    categories: Record<EntryKind, MoneyCategory[]>;
 }
+    | { type: 'done'; added: number; learned: number };
+
+/**
+ * Готує все, щоб вгадати категорії: правила, категорії і, якщо у виписці є перекази,
+ * категорію «Перекази» потрібного виду (створює її, якщо ще немає).
+ */
+async function loadContext(rows: ImportedRow[]): Promise<CategorizeContext> {
+    const needsTransfer = (kind: EntryKind) => rows.some((row) => row.kind === kind && isTransfer(row));
+    const transferId = async (kind: EntryKind) => {
+        if (!needsTransfer(kind)) return null;
+        const category = await addCategory(kind, { ...TRANSFER_CATEGORY, monthlyBudget: null });
+        return category.id;
+    };
+    const [expenseTransfer, incomeTransfer] = await Promise.all([transferId('expense'), transferId('income')]);
+    const [rules, expense, income] = await Promise.all([listRules(), listCategories('expense'), listCategories('income')]);
+    return {
+        rules,
+        categories: { expense, income },
+        transfers: { expense: expenseTransfer, income: incomeTransfer },
+    };
+}
+
+/** Підпис для способу, яким вгадано категорію. */
+const SOURCE_HINT: Record<GuessSource, string> = {
+    rule: 'за твоїм правилом',
+    transfer: 'переказ',
+    mcc: 'за типом магазину',
+    fallback: '',
+};
 
 function Checkbox({ checked, disabled }: { checked: boolean; disabled: boolean }) {
     const theme = useTheme();
@@ -54,9 +104,20 @@ function Checkbox({ checked, disabled }: { checked: boolean; disabled: boolean }
     );
 }
 
-function RowItem({ row, onToggle }: { row: PreviewRow; onToggle: () => void }) {
+function RowItem({
+                     row,
+                     category,
+                     onToggle,
+                     onChangeCategory,
+                 }: {
+    row: PreviewRow;
+    category: MoneyCategory | undefined;
+    onToggle: () => void;
+    onChangeCategory: () => void;
+}) {
     const theme = useTheme();
     const isIncome = row.kind === 'income';
+    const hint = row.manual ? 'змінено' : SOURCE_HINT[row.source];
     return (
         <Pressable
             accessibilityRole="checkbox"
@@ -81,8 +142,28 @@ function RowItem({ row, onToggle }: { row: PreviewRow; onToggle: () => void }) {
                 </Text>
                 <Text style={[styles.rowMeta, { color: theme.textSecondary }]} numberOfLines={1}>
                     {formatDayShort(row.day)}
-                    {row.duplicate ? ' · уже є в «Грошах»' : ''}
+                    {row.duplicate ? ' · уже є в «Грошах»' : hint ? ` · ${hint}` : ''}
                 </Text>
+                {row.duplicate ? undefined : (
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Категорія: ${category?.title ?? 'без категорії'}. Змінити`}
+                        hitSlop={6}
+                        onPress={() => {
+                            tapHaptic();
+                            onChangeCategory();
+                        }}
+                        style={({ pressed }) => [
+                            styles.categoryChip,
+                            { borderColor: theme.border, backgroundColor: pressed ? theme.accentSoft : theme.background },
+                        ]}>
+                        {category ? <Badge value={category.emoji} size={18} plain /> : undefined}
+                        <Text style={[styles.categoryText, { color: theme.text }]} numberOfLines={1}>
+                            {category?.title ?? 'Без категорії'}
+                        </Text>
+                        <Icon name="chevronDown" size={12} color={theme.textSecondary} />
+                    </Pressable>
+                )}
             </View>
             <View style={styles.rowAmounts}>
                 <Text style={[styles.rowAmount, { color: isIncome ? theme.success : theme.text }]}>
@@ -102,6 +183,8 @@ export default function MoneyImportScreen() {
     const [phase, setPhase] = useState<Phase>({ type: 'idle' });
     const [isBusy, setIsBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // Операція, для якої відкрито вибір категорії.
+    const [editing, setEditing] = useState<string | null>(null);
 
     const chooseFile = async () => {
         setError(null);
@@ -118,12 +201,22 @@ export default function MoneyImportScreen() {
                 setError('У цьому файлі немає операцій. Вибери період, коли були витрати чи надходження.');
                 return;
             }
-            const existing = await findImportedKeys(parsed.rows.map((row) => row.fingerprint));
-            const rows = parsed.rows.map((row) => {
+            const [existing, context] = await Promise.all([
+                findImportedKeys(parsed.rows.map((row) => row.fingerprint)),
+                loadContext(parsed.rows),
+            ]);
+            const rows = parsed.rows.map((row): PreviewRow => {
                 const duplicate = existing.has(row.fingerprint);
-                return { ...row, duplicate, selected: !duplicate };
+                const guess = guessCategory(row, context);
+                return { ...row, duplicate, selected: !duplicate, ...guess, manual: false };
             });
-            setPhase({ type: 'preview', fileName: file.name, rows, skipped: parsed.skipped });
+            setPhase({
+                type: 'preview',
+                fileName: file.name,
+                rows,
+                skipped: parsed.skipped,
+                categories: context.categories,
+            });
         } catch {
             setError('Не вдалося прочитати файл.');
         } finally {
@@ -139,24 +232,46 @@ export default function MoneyImportScreen() {
         });
     };
 
+    /**
+     * Змінює категорію операції. Іншим операціям з тим самим описом, які користувач ще не чіпав,
+     * ставимо ту саму категорію: так одне виправлення одразу стосується всіх покупок у цьому магазині.
+     */
+    const changeCategory = (fingerprint: string, category: MoneyCategory) => {
+        setEditing(null);
+        if (phase.type !== 'preview') return;
+        const target = phase.rows.find((row) => row.fingerprint === fingerprint);
+        if (!target) return;
+        const pattern = normalizeDescription(target.description);
+        setPhase({
+            ...phase,
+            rows: phase.rows.map((row) => {
+                if (row.fingerprint === fingerprint) return { ...row, categoryId: category.id, manual: true };
+                const same = !row.manual && row.kind === target.kind && pattern !== '' && normalizeDescription(row.description) === pattern;
+                return same ? { ...row, categoryId: category.id, source: 'rule' } : row;
+            }),
+        });
+    };
+
     const importSelected = async () => {
         if (phase.type !== 'preview') return;
         setError(null);
         setIsBusy(true);
         try {
-            const [expenseId, incomeId] = await Promise.all([
-                fallbackCategoryId('expense'),
-                fallbackCategoryId('income'),
-            ]);
-            const drafts: ImportDraft[] = phase.rows
-                .filter((row) => row.selected && !row.duplicate)
-                .map(({ duplicate: _duplicate, selected: _selected, ...row }) => ({
-                    ...row,
-                    categoryId: row.kind === 'expense' ? expenseId : incomeId,
-                }));
+            const chosen = phase.rows.filter((row) => row.selected && !row.duplicate);
+            const drafts: ImportDraft[] = chosen.map(
+                ({ duplicate: _duplicate, selected: _selected, source: _source, manual: _manual, ...row }) => row,
+            );
             const added = await addImportedEntries(drafts);
+            // Запам'ятовуємо виправлення: наступного разу такий опис одразу піде в цю категорію.
+            const learned = new Map<string, PreviewRow>();
+            for (const row of phase.rows) {
+                if (row.manual && row.categoryId !== null) learned.set(`${row.kind}|${normalizeDescription(row.description)}`, row);
+            }
+            for (const row of learned.values()) {
+                if (row.categoryId !== null) await saveRule(row.kind, row.description, row.categoryId);
+            }
             successHaptic();
-            setPhase({ type: 'done', added });
+            setPhase({ type: 'done', added, learned: learned.size });
         } catch {
             setError('Не вдалося додати записи.');
         } finally {
@@ -173,6 +288,7 @@ export default function MoneyImportScreen() {
         const expense = selected.filter((row) => row.kind === 'expense').reduce((sum, row) => sum + row.amount, 0);
         const income = selected.filter((row) => row.kind === 'income').reduce((sum, row) => sum + row.amount, 0);
         const allSelected = fresh.length > 0 && selected.length === fresh.length;
+        const editingRow = editing ? phase.rows.find((row) => row.fingerprint === editing) : undefined;
 
         return (
             <View style={[styles.screen, { backgroundColor: theme.background }]}>
@@ -193,8 +309,9 @@ export default function MoneyImportScreen() {
                                 {phase.skipped > 0 ? `. Не вдалося прочитати рядків: ${phase.skipped}` : ''}.
                             </Text>
                             <Text style={[styles.text, { color: theme.textSecondary }]}>
-                                Поки що всі записи потраплять у категорію «Інше». Зніми позначку з операцій, які не
-                                треба додавати.
+                                Fill підібрав категорії за типом магазину і твоїми минулими виправленнями. Торкнися
+                                категорії, щоб змінити її: Fill запам'ятає це для наступних виписок. Зніми позначку з
+                                операцій, які не треба додавати.
                             </Text>
                             <View style={styles.totals}>
                                 <Text style={[styles.total, { color: theme.text }]}>−{formatMoney(expense)}</Text>
@@ -216,7 +333,14 @@ export default function MoneyImportScreen() {
                             ) : undefined}
                         </View>
                     }
-                    renderItem={({ item }) => <RowItem row={item} onToggle={() => toggle(item.fingerprint)} />}
+                    renderItem={({ item }) => (
+                        <RowItem
+                            row={item}
+                            category={phase.categories[item.kind].find((category) => category.id === item.categoryId)}
+                            onToggle={() => toggle(item.fingerprint)}
+                            onChangeCategory={() => setEditing(item.fingerprint)}
+                        />
+                    )}
                 />
                 <View style={[styles.footer, { borderTopColor: theme.border, backgroundColor: theme.background }]}>
                     {errorText}
@@ -238,6 +362,16 @@ export default function MoneyImportScreen() {
                         />
                     </View>
                 </View>
+                <CategoryPickSheet
+                    visible={editingRow !== undefined}
+                    title={editingRow?.description || 'Категорія'}
+                    categories={editingRow ? phase.categories[editingRow.kind] : []}
+                    selectedId={editingRow?.categoryId ?? null}
+                    onPick={(category) => {
+                        if (editingRow) changeCategory(editingRow.fingerprint, category);
+                    }}
+                    onClose={() => setEditing(null)}
+                />
             </View>
         );
     }
@@ -253,8 +387,9 @@ export default function MoneyImportScreen() {
                         </Text>
                         <Text style={[styles.text, { color: theme.textSecondary }]}>
                             {phase.added > 0
-                                ? 'Вони вже на вкладці «Гроші», у категорії «Інше». Категорію запису можна побачити в списку за днями.'
+                                ? 'Вони вже на вкладці «Гроші», кожен у своїй категорії.'
                                 : 'Усі операції з цього файлу вже були в «Грошах».'}
+                            {phase.learned > 0 ? ` Fill запам'ятав виправлень: ${phase.learned}.` : ''}
                         </Text>
                         <Button3D title="До «Грошей»" variant="primary" onPress={() => router.back()} />
                         <Button3D title="Ще один файл" variant="secondary" onPress={() => void chooseFile()} />
@@ -371,6 +506,23 @@ const styles = StyleSheet.create({
     },
     rowMeta: {
         fontFamily: Fonts.regular,
+        fontSize: 13,
+    },
+    categoryChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        alignSelf: 'flex-start',
+        gap: Spacing.one,
+        marginTop: Spacing.one,
+        paddingHorizontal: Spacing.two,
+        paddingVertical: 3,
+        borderRadius: Radius.md,
+        borderWidth: 1,
+        maxWidth: '100%',
+    },
+    categoryText: {
+        flexShrink: 1,
+        fontFamily: Fonts.semibold,
         fontSize: 13,
     },
     rowAmounts: {

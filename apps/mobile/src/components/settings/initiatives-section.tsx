@@ -10,6 +10,12 @@ import {
     syncStreakReminder,
     updateStreakReminderSettings,
 } from '@/features/goals/streak-reminder';
+import {
+    type StatementReminderSettings,
+    loadStatementReminderSettings,
+    syncStatementReminder,
+    updateStatementReminderSettings,
+} from '@/features/money/import/statement-reminder';
 import { syncMorningNotification } from '@/features/proactive/morning-notification';
 import {
     type MorningSettings,
@@ -31,17 +37,21 @@ export function InitiativesSection() {
     const theme = useTheme();
     const [morning, setMorning] = useState<MorningSettings | null>(null);
     const [streak, setStreak] = useState<StreakReminderSettings | null>(null);
+    const [statement, setStatement] = useState<StatementReminderSettings | null>(null);
     const [denied, setDenied] = useState(false);
     const [noGoals, setNoGoals] = useState(false);
     const [isBusy, setIsBusy] = useState(false);
 
     useEffect(() => {
         let active = true;
-        Promise.all([loadMorningSettings(), loadStreakReminderSettings()]).then(([m, s]) => {
-            if (!active) return;
-            setMorning(m);
-            setStreak(s);
-        });
+        Promise.all([loadMorningSettings(), loadStreakReminderSettings(), loadStatementReminderSettings()]).then(
+            ([m, s, st]) => {
+                if (!active) return;
+                setMorning(m);
+                setStreak(s);
+                setStatement(st);
+            },
+        );
         return () => {
             active = false;
         };
@@ -77,10 +87,20 @@ export function InitiativesSection() {
             setNoGoals(result === 'no-goals');
         });
 
-    if (!morning || !streak) return null;
+    const applyStatement = (patch: Partial<StatementReminderSettings>) =>
+        void withBusy(async () => {
+            const next = await updateStatementReminderSettings(patch);
+            setStatement(next);
+            if (patch.enabled) await ensureNotificationPermission();
+            const result = await syncStatementReminder();
+            setDenied(result === 'denied');
+        });
+
+    if (!morning || !streak || !statement) return null;
 
     const morningTime = formatClock(morning.hour, morning.minute);
     const streakTime = formatClock(streak.hour, streak.minute);
+    const statementTime = formatClock(statement.hour, statement.minute);
 
     return (
         <View style={styles.container}>
@@ -122,11 +142,26 @@ export function InitiativesSection() {
                 </Text>
             ) : undefined}
 
+            <ToggleRow
+                title="Нагадування про виписку"
+                hint={`Першого числа о ${statementTime} Fill нагадає завантажити виписку з банку за минулий місяць.`}
+                value={statement.enabled}
+                disabled={isBusy}
+                onChange={(enabled) => applyStatement({ enabled })}
+            />
+            {statement.enabled ? (
+                <TimeRow
+                    title="Коли нагадувати про виписку?"
+                    clock={statement}
+                    disabled={isBusy}
+                    onChange={(clock) => applyStatement(clock)}
+                />
+            ) : undefined}
+
             {denied ? (
                 <>
                     <Text style={[settingsText.error, { color: theme.danger }]}>
-                        Сповіщення заборонені. Огляд дня все одно з’явиться в чаті, а нагадування про серію не
-                        прийде.
+                        Сповіщення заборонені. Огляд дня все одно з’явиться в чаті, а нагадування не прийдуть.
                     </Text>
                     <TextLink label="Відкрити налаштування iPhone →" onPress={() => void Linking.openSettings()} />
                 </>

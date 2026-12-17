@@ -5,7 +5,7 @@ import { DEFAULT_CATEGORY_BADGE, DEFAULT_GOAL_BADGE, toBadge } from '@/features/
 
 // Локальна база Fill. Усі дані лишаються на пристрої.
 const DATABASE_NAME = 'fill.db';
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 13;
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
@@ -214,6 +214,61 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
                                              UNIQUE (kind, pattern)
                 );
             `);
+        }
+        if (version < 11) {
+            // Довга пам'ять Fill: короткі факти про користувача, які видно в усіх чатах.
+            // summary і summarized_count у чатах — короткий підсумок розмови для нових чатів
+            // і кількість повідомлень, з якої його зроблено (щоб не перераховувати без змін).
+            await db.execAsync(`
+                CREATE TABLE memories (
+                                          id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                          text TEXT NOT NULL,
+                                          created_at INTEGER NOT NULL
+                );
+                ALTER TABLE chats ADD COLUMN summary TEXT;
+                ALTER TABLE chats ADD COLUMN summarized_count INTEGER NOT NULL DEFAULT 0;
+            `);
+        }
+        if (version < 12) {
+            // Підписки: регулярні списання. start_day — перше відоме списання, від нього рахуються наступні.
+            // amount — у копійках (центах) своєї валюти.
+            // subscription_dismissed — регулярні платежі, які користувач не вважає підписками,
+            // щоб Fill більше не пропонував їх додати.
+            await db.execAsync(`
+                CREATE TABLE subscriptions (
+                                               id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                               title TEXT NOT NULL,
+                                               amount INTEGER NOT NULL,
+                                               currency TEXT NOT NULL DEFAULT 'UAH',
+                                               period TEXT NOT NULL,
+                                               start_day TEXT NOT NULL,
+                                               badge TEXT,
+                                               category_id INTEGER REFERENCES money_categories (id) ON DELETE SET NULL,
+                                               created_at INTEGER NOT NULL
+                );
+                CREATE TABLE subscription_dismissed (
+                                                        key TEXT PRIMARY KEY,
+                                                        created_at INTEGER NOT NULL
+                );
+            `);
+        }
+        if (version < 13) {
+            // Підписки записуються у витрати самі в день списання.
+            // auto_record — чи записувати; recorded_until — останній день, до якого списання вже записані
+            // (або свідомо пропущені), щоб не записувати двічі й не відновлювати видалені записи.
+            // subscription_id у записі — з якої підписки він; так виписка не дублює автозапис.
+            const yesterday = new Date();
+            yesterday.setDate(yesterday.getDate() - 1);
+            const pad = (n: number) => String(n).padStart(2, '0');
+            const yesterdayKey = `${yesterday.getFullYear()}-${pad(yesterday.getMonth() + 1)}-${pad(yesterday.getDate())}`;
+            await db.execAsync(`
+                ALTER TABLE subscriptions ADD COLUMN auto_record INTEGER NOT NULL DEFAULT 1;
+                ALTER TABLE subscriptions ADD COLUMN recorded_until TEXT;
+                ALTER TABLE money_entries ADD COLUMN subscription_id INTEGER REFERENCES subscriptions (id) ON DELETE SET NULL;
+                CREATE INDEX money_entries_subscription ON money_entries (subscription_id);
+            `);
+            // Наявні підписки починають записуватися з сьогодні: минулі списання не додаємо заднім числом.
+            await db.runAsync('UPDATE subscriptions SET recorded_until = ?', yesterdayKey);
         }
         await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     });

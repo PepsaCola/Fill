@@ -48,7 +48,8 @@ function SheetFrame({ title, onClose, children }: Omit<Props, 'visible'>) {
         // Коли відкрита клавіатура, вікно піднімається над нею, а не ховається під неї.
         <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={[styles.backdrop, wide ? styles.backdropWide : undefined]}>
+            // Зверху лишаємо місце під статус-бар: високе вікно не залазить під годинник, а стискається.
+            style={[styles.backdrop, wide ? styles.backdropWide : undefined, { paddingTop: insets.top + Spacing.three }]}>
             <Pressable accessibilityLabel="Закрити" style={StyleSheet.absoluteFill} onPress={onClose} />
             {/* Фон проявляється, а вікно плавно виїжджає знизу (на широкому екрані — трохи піднімається). */}
             <Animated.View
@@ -86,6 +87,8 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     sheet: {
+        // Якщо вміст не вміщається, вікно стискається до висоти екрана, а не виходить за нього.
+        flexShrink: 1,
         gap: Spacing.three,
         padding: Spacing.three,
         paddingTop: Spacing.four,

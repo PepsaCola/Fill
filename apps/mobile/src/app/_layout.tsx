@@ -14,6 +14,7 @@ import { AppState, Platform, useColorScheme } from 'react-native';
 
 import { Colors, Fonts } from '@/constants/theme';
 import { isGoalsNotification, refreshStreakReminder } from '@/features/goals/streak-reminder';
+import { isStatementNotification } from '@/features/money/import/statement-reminder';
 import { configureNotifications } from '@/features/proactive/morning-notification';
 import {
     handleReminderResponse,
@@ -62,6 +63,11 @@ async function onReminderResponse(response: Notifications.NotificationResponse):
     // Нагадування про серію відкриває вкладку «Цілі».
     if (isGoalsNotification(response)) {
         router.navigate('/goals');
+        return;
+    }
+    // Нагадування про виписку відкриває екран імпорту.
+    if (isStatementNotification(response)) {
+        router.navigate('/money-import');
         return;
     }
     try {

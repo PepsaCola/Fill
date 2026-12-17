@@ -17,6 +17,8 @@ type PromptContext = {
     money?: string | null;
     /** Опис увімкнених і вимкнених ініціатив Fill. */
     initiatives?: string;
+    /** Довга пам'ять: факти про користувача; null/undefined — недоступна. */
+    memory?: string | null;
 };
 
 function describeCalendar(calendar: string | null | undefined): string {
@@ -61,6 +63,7 @@ export function buildSystemPrompt({
                                       goals,
                                       money,
                                       initiatives,
+                                      memory,
                                   }: PromptContext = {}): string {
     const today = now.toLocaleDateString('uk-UA', {
         weekday: 'long',
@@ -85,7 +88,7 @@ export function buildSystemPrompt({
 - позначення подій на кшталт [e3] і номери задач на кшталт #5 потрібні лише тобі для інструментів: у відповіді їх не пиши.
 
 Зараз: ${today}, ${time} (часовий пояс ${timeZone}).
-
+${memory ? `\n${memory}\n` : ''}
 ${describeCalendar(calendar)}
 
 ${describeTasks(tasks)}${goals ? `\n\n${goals}` : ''}${money ? `\n\n${money}` : ''}${initiatives ? `\n\n${initiatives}` : ''}`;

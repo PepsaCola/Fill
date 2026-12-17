@@ -242,6 +242,12 @@ export async function setCurrentChat(chatId: number): Promise<void> {
     await AsyncStorage.setItem(CURRENT_CHAT_KEY, String(chatId));
 }
 
+/** Номер чату, відкритого зараз; null — ще не відомо. */
+export async function getCurrentChatId(): Promise<number | null> {
+    const stored = Number(await AsyncStorage.getItem(CURRENT_CHAT_KEY));
+    return Number.isInteger(stored) && stored > 0 ? stored : null;
+}
+
 /** Переносить стару розмову (до появи кількох чатів) у перший чат. */
 async function importLegacyHistory(): Promise<void> {
     const legacy = await loadLegacyHistory();

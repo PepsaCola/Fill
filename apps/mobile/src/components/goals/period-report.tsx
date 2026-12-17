@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { type GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { DayHeatmap, isCompactHeatmap } from '@/components/goals/day-heatmap';
 import { DayLogs } from '@/components/goals/day-logs';
 import { Chip } from '@/components/settings/settings-section';
 import { Badge } from '@/components/ui/badge';
 import { DateSheet } from '@/components/ui/date-sheet';
 import { Icon } from '@/components/ui/icon';
 import { RoundButton } from '@/components/ui/round-button';
+import { type ViewOption, ViewSwitch } from '@/components/ui/view-switch';
 import { Depth, Fonts, Radius, Spacing } from '@/constants/theme';
 import { formatAmount, shiftDayKey } from '@/features/goals/goal-progress';
 import {
@@ -24,6 +26,7 @@ import {
 } from '@/features/goals/goal-report';
 import { type GoalLog, type GoalWithProgress, getDailyTotals } from '@/features/goals/goals-repo';
 import { localDateKey } from '@/features/proactive/morning-settings';
+import { type ChartViews, useChartView } from '@/features/stats/chart-view';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDayLong, formatDayShort, weekdayIndex } from '@/lib/day-key';
 import { tapHaptic } from '@/lib/haptics';
@@ -42,6 +45,11 @@ const MAX_LABELED_DAYS = 62;
 // Скільки пікселів треба провести пальцем, щоб перегорнути період.
 const SWIPE_DISTANCE = 50;
 
+const VIEW_OPTIONS: ViewOption<ChartViews['goals']>[] = [
+    { value: 'bars', icon: 'chart', label: 'Стовпчики' },
+    { value: 'calendar', icon: 'calendar', label: 'Календар' },
+];
+
 type Props = {
     goals: GoalWithProgress[];
     /** Змінюється після кожного запису, щоб підсумки перечиталися. */
@@ -56,6 +64,7 @@ type Props = {
 export function PeriodReport({ goals, version, busy, onDeleteLog, onMoveLog }: Props) {
     const theme = useTheme();
     const [kind, setKind] = useState<ReportKind>('week');
+    const [view, setView] = useChartView('goals');
     const [offset, setOffset] = useState(0);
     // Свій період, вибраний у календарі.
     const [custom, setCustom] = useState<{ start: string; end: string } | null>(null);
@@ -107,6 +116,7 @@ export function PeriodReport({ goals, version, busy, onDeleteLog, onMoveLog }: P
     const dense = days.length > 7;
     const labeled = days.length <= MAX_LABELED_DAYS;
     const isCurrent = kind !== 'custom' && offset === 0;
+    const compactCalendar = isCompactHeatmap(days);
 
     const goBack = () => {
         if (!canGoBack) return;
@@ -170,95 +180,121 @@ export function PeriodReport({ goals, version, busy, onDeleteLog, onMoveLog }: P
                 <RoundButton label="›" hint="Наступний період" disabled={!canGoForward} onPress={goForward} />
             </View>
 
-            <Text style={[styles.caption, { color: theme.textSecondary }]}>
-                {selectedDay
-                    ? `${formatDayLong(selectedDay.key)}: ${formatAmount(unit, valueOf(selectedDay))}${
-                        unit === 'minutes' && selectedDay.times > 0
-                            ? ` і ${formatAmount('times', selectedDay.times)}`
-                            : ''
-                    }`
-                    : ' '}
-            </Text>
-
-            <View
-                style={[styles.plot, { gap: !dense ? Spacing.two : labeled ? 2 : 0 }]}
-                onTouchStart={(event) => setTouchStart({ x: event.nativeEvent.pageX, y: event.nativeEvent.pageY })}
-                onTouchEnd={handleTouchEnd}
-                onTouchCancel={() => setTouchStart(null)}>
-                {days.map((day, index) => {
-                    const value = valueOf(day);
-                    const isFuture = day.key > today;
-                    const isSelected = day.key === selected;
-                    const height = value > 0 ? Math.max(MIN_BAR, (value / max) * PLOT_HEIGHT) : 0;
-                    const dayNumber = Number(day.key.slice(8));
-                    // У довгому періоді підписуємо лише кожен сьомий день, щоб підписи не злипалися.
-                    const label = !dense ? WEEK_LABELS[weekdayIndex(day.key)] : labeled && index % 7 === 0 ? String(dayNumber) : '';
-
-                    return (
-                        <Pressable
-                            key={day.key}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected: isSelected }}
-                            accessibilityLabel={`${formatDayLong(day.key)}: ${formatAmount(unit, value)}`}
-                            onPress={() => {
-                                tapHaptic();
-                                setSelected(day.key);
-                            }}
-                            style={styles.column}>
-                            <View style={[styles.track, { height: PLOT_HEIGHT }]}>
-                                {value > 0 ? (
-                                    <View
-                                        style={[
-                                            styles.bar,
-                                            dense ? styles.barMonth : styles.barWeek,
-                                            {
-                                                height,
-                                                backgroundColor: theme.accent,
-                                                opacity: isSelected ? 1 : 0.55,
-                                            },
-                                        ]}
-                                    />
-                                ) : (
-                                    <View
-                                        style={[
-                                            styles.empty,
-                                            dense ? styles.barMonth : styles.barWeek,
-                                            { backgroundColor: isFuture ? 'transparent' : theme.border },
-                                        ]}
-                                    />
-                                )}
-                            </View>
-                            {labeled ? (
-                                <Text
-                                    numberOfLines={1}
-                                    style={[
-                                        styles.dayLabel,
-                                        {
-                                            color: day.key === today ? theme.text : theme.textSecondary,
-                                            fontFamily: day.key === today || isSelected ? Fonts.extrabold : Fonts.semibold,
-                                        },
-                                    ]}>
-                                    {label || ' '}
-                                </Text>
-                            ) : undefined}
-                            {/* Вогник: день зараховано в серію. У довгому періоді місця для нього немає. */}
-                            {dense ? undefined : (
-                                <View style={styles.flame}>
-                                    {day.minutes > 0 || day.times > 0 ? (
-                                        <Icon name="flame" size={13} color={theme.highlight} />
-                                    ) : undefined}
-                                </View>
-                            )}
-                        </Pressable>
-                    );
-                })}
+            <View style={styles.captionRow}>
+                <Text style={[styles.caption, styles.captionText, { color: theme.textSecondary }]}>
+                    {selectedDay
+                        ? `${formatDayLong(selectedDay.key)}: ${formatAmount(unit, valueOf(selectedDay))}${
+                            unit === 'minutes' && selectedDay.times > 0
+                                ? ` і ${formatAmount('times', selectedDay.times)}`
+                                : ''
+                        }`
+                        : ' '}
+                </Text>
+                <ViewSwitch options={VIEW_OPTIONS} value={view} onChange={setView} />
             </View>
 
-            {labeled ? undefined : (
-                <View style={styles.edgeRow}>
-                    <Text style={[styles.dayLabel, { color: theme.textSecondary }]}>{formatDayShort(range.start)}</Text>
-                    <Text style={[styles.dayLabel, { color: theme.textSecondary }]}>{formatDayShort(range.end)}</Text>
+            {view === 'calendar' ? (
+                // Довгий період у календарі гортається вбік, тож свайп періодів там вимкнено.
+                <View
+                    onTouchStart={
+                        compactCalendar
+                            ? undefined
+                            : (event) => setTouchStart({ x: event.nativeEvent.pageX, y: event.nativeEvent.pageY })
+                    }
+                    onTouchEnd={compactCalendar ? undefined : handleTouchEnd}
+                    onTouchCancel={() => setTouchStart(null)}>
+                    <DayHeatmap
+                        days={days}
+                        unit={unit}
+                        valueOf={valueOf}
+                        selected={selected}
+                        today={today}
+                        onSelect={setSelected}
+                    />
                 </View>
+            ) : (
+                <>
+                    <View
+                        style={[styles.plot, { gap: !dense ? Spacing.two : labeled ? 2 : 0 }]}
+                        onTouchStart={(event) => setTouchStart({ x: event.nativeEvent.pageX, y: event.nativeEvent.pageY })}
+                        onTouchEnd={handleTouchEnd}
+                        onTouchCancel={() => setTouchStart(null)}>
+                        {days.map((day, index) => {
+                            const value = valueOf(day);
+                            const isFuture = day.key > today;
+                            const isSelected = day.key === selected;
+                            const height = value > 0 ? Math.max(MIN_BAR, (value / max) * PLOT_HEIGHT) : 0;
+                            const dayNumber = Number(day.key.slice(8));
+                            // У довгому періоді підписуємо лише кожен сьомий день, щоб підписи не злипалися.
+                            const label = !dense ? WEEK_LABELS[weekdayIndex(day.key)] : labeled && index % 7 === 0 ? String(dayNumber) : '';
+
+                            return (
+                                <Pressable
+                                    key={day.key}
+                                    accessibilityRole="button"
+                                    accessibilityState={{ selected: isSelected }}
+                                    accessibilityLabel={`${formatDayLong(day.key)}: ${formatAmount(unit, value)}`}
+                                    onPress={() => {
+                                        tapHaptic();
+                                        setSelected(day.key);
+                                    }}
+                                    style={styles.column}>
+                                    <View style={[styles.track, { height: PLOT_HEIGHT }]}>
+                                        {value > 0 ? (
+                                            <View
+                                                style={[
+                                                    styles.bar,
+                                                    dense ? styles.barMonth : styles.barWeek,
+                                                    {
+                                                        height,
+                                                        backgroundColor: theme.accent,
+                                                        opacity: isSelected ? 1 : 0.55,
+                                                    },
+                                                ]}
+                                            />
+                                        ) : (
+                                            <View
+                                                style={[
+                                                    styles.empty,
+                                                    dense ? styles.barMonth : styles.barWeek,
+                                                    { backgroundColor: isFuture ? 'transparent' : theme.border },
+                                                ]}
+                                            />
+                                        )}
+                                    </View>
+                                    {labeled ? (
+                                        <Text
+                                            numberOfLines={1}
+                                            style={[
+                                                styles.dayLabel,
+                                                {
+                                                    color: day.key === today ? theme.text : theme.textSecondary,
+                                                    fontFamily: day.key === today || isSelected ? Fonts.extrabold : Fonts.semibold,
+                                                },
+                                            ]}>
+                                            {label || ' '}
+                                        </Text>
+                                    ) : undefined}
+                                    {/* Вогник: день зараховано в серію. У довгому періоді місця для нього немає. */}
+                                    {dense ? undefined : (
+                                        <View style={styles.flame}>
+                                            {day.minutes > 0 || day.times > 0 ? (
+                                                <Icon name="flame" size={13} color={theme.highlight} />
+                                            ) : undefined}
+                                        </View>
+                                    )}
+                                </Pressable>
+                            );
+                        })}
+                    </View>
+
+                    {labeled ? undefined : (
+                        <View style={styles.edgeRow}>
+                            <Text style={[styles.dayLabel, { color: theme.textSecondary }]}>{formatDayShort(range.start)}</Text>
+                            <Text style={[styles.dayLabel, { color: theme.textSecondary }]}>{formatDayShort(range.end)}</Text>
+                        </View>
+                    )}
+                </>
             )}
 
             {selected ? (
@@ -348,6 +384,19 @@ const styles = StyleSheet.create({
         marginTop: Spacing.two,
         marginBottom: Spacing.three,
         textAlign: 'center',
+    },
+    captionRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: Spacing.two,
+        marginTop: Spacing.two,
+        marginBottom: Spacing.three,
+    },
+    captionText: {
+        flex: 1,
+        marginTop: 0,
+        marginBottom: 0,
+        textAlign: 'left',
     },
     plot: {
         flexDirection: 'row',
