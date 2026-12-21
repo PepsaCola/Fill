@@ -94,7 +94,9 @@ function titleFromNote(note: string): string {
     return (words.length > 0 ? words.join(' ') : clean).slice(0, MAX_SUBSCRIPTION_TITLE);
 }
 
-function guessBadge(key: string): BadgeKey {
+/** Значок підписки за назвою чи описом платежу. */
+export function guessBadge(text: string): BadgeKey {
+    const key = normalizeDescription(text);
     for (const [badge, words] of BADGE_WORDS) {
         if (words.some((word) => key.includes(word))) return badge;
     }

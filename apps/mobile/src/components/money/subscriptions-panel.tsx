@@ -9,8 +9,7 @@ import { Button3D } from '@/components/ui/button-3d';
 import { Icon } from '@/components/ui/icon';
 import { Depth, Fonts, Radius, Spacing } from '@/constants/theme';
 import { formatDays } from '@/features/goals/goal-progress';
-import { getRate } from '@/features/money/exchange-rates';
-import { BASE_CURRENCY, formatMoney } from '@/features/money/money-format';
+import { formatMoney } from '@/features/money/money-format';
 import { type MoneyCategory, listCategories } from '@/features/money/money-repo';
 import { recordSubscriptionCharges } from '@/features/money/subscription-charges';
 import {
@@ -19,7 +18,9 @@ import {
     dismissSuggestion,
     linkSubscriptionEntries,
 } from '@/features/money/subscription-detect';
+import { refreshSubscriptionReminders } from '@/features/money/subscription-reminder';
 import {
+    type MonthlyTotal,
     type Subscription,
     type SubscriptionDraft,
     addSubscription,
@@ -27,7 +28,7 @@ import {
     deleteSubscription,
     ensureSubscriptionCategory,
     listSubscriptions,
-    monthlyAmount,
+    monthlyTotal,
     nextChargeDay,
     periodShort,
     periodWord,
@@ -38,32 +39,6 @@ import { useTheme } from '@/hooks/use-theme';
 import { formatDayMonth } from '@/lib/day-key';
 import { successHaptic, tapHaptic } from '@/lib/haptics';
 import { softFade, usePopIn } from '@/lib/motion';
-
-/** Скільки всі підписки коштують за місяць у гривнях; partial — для якоїсь валюти не було курсу. */
-type MonthlyTotal = {
-    amount: number;
-    partial: boolean;
-};
-
-/** Підписки в середньому за місяць, у копійках гривні: інші валюти — за сьогоднішнім курсом НБУ. */
-async function monthlyTotal(subscriptions: Subscription[], today: string): Promise<MonthlyTotal> {
-    let amount = 0;
-    let partial = false;
-    for (const subscription of subscriptions) {
-        const monthly = monthlyAmount(subscription.amount, subscription.period);
-        if (subscription.currency === BASE_CURRENCY) {
-            amount += monthly;
-            continue;
-        }
-        try {
-            const { rate } = await getRate(subscription.currency, today);
-            amount += Math.round(monthly * rate);
-        } catch {
-            partial = true;
-        }
-    }
-    return { amount, partial };
-}
 
 /** «сьогодні», «завтра», «через 3 дні» або «12 січня». */
 function nextPhrase(day: string, today: string): string {
@@ -212,6 +187,8 @@ export function SubscriptionsPanel() {
         try {
             await action();
             successHaptic();
+            // Підписки змінилися: переставляємо нагадування про списання.
+            refreshSubscriptionReminders();
         } catch {
             setError('Не вдалося зберегти зміну.');
         } finally {

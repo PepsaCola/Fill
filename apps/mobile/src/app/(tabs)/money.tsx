@@ -1,5 +1,5 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,6 +8,9 @@ import { BudgetCard } from '@/components/money/budget-card';
 import { type BudgetChanges, BudgetSheet } from '@/components/money/budget-sheet';
 import { CategoryStats } from '@/components/money/category-stats';
 import { type EntryDraft, EntryForm } from '@/components/money/entry-form';
+import { ForecastCard } from '@/components/money/forecast-card';
+import { SavingsCard } from '@/components/money/savings-card';
+import { SignalsCard } from '@/components/money/signals-card';
 import { SubscriptionsPanel } from '@/components/money/subscriptions-panel';
 import { Chip } from '@/components/settings/settings-section';
 import { Badge } from '@/components/ui/badge';
@@ -19,8 +22,11 @@ import { Depth, Fonts, MaxContentWidth, Radius, Spacing, WideBreakpoint } from '
 import { confirmAction } from '@/features/chat/confirm';
 import { customRange, reportRange, shiftCustomRange } from '@/features/goals/goal-report';
 import { budgetProgress } from '@/features/money/money-budget';
+import { type MonthForecast, loadMonthForecast } from '@/features/money/money-forecast';
 import { type EntryKind, formatEntryAmount, formatMoney } from '@/features/money/money-format';
+import { type MoneySignal, loadMoneySignals } from '@/features/money/money-signals';
 import { categoryStats } from '@/features/money/money-stats';
+import { dismissSignal, loadDismissedSignals } from '@/features/money/signal-dismiss';
 import { recordSubscriptionCharges } from '@/features/money/subscription-charges';
 import {
     type MoneyCategory,
@@ -32,6 +38,7 @@ import {
     sumEntries,
     updateCategory,
 } from '@/features/money/money-repo';
+import { savedBetween } from '@/features/money/savings-repo';
 import { localDateKey } from '@/features/proactive/morning-settings';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDayLong } from '@/lib/day-key';
@@ -49,6 +56,17 @@ const SECTIONS: SegmentOption<MoneySection>[] = [
     { value: 'entries', label: 'Записи' },
     { value: 'subscriptions', label: 'Підписки' },
 ];
+
+/** Прогноз і сигнали поточного місяця. Без них решта екрана працює, тому помилки тут не заважають. */
+async function loadOverviewExtras(): Promise<{ forecast: MonthForecast | null; signals: MoneySignal[] }> {
+    const now = new Date();
+    const forecast = await loadMonthForecast(now).catch(() => null);
+    const [signals, dismissed] = await Promise.all([
+        loadMoneySignals(now, forecast).catch(() => []),
+        loadDismissedSignals(now),
+    ]);
+    return { forecast, signals: signals.filter((signal) => !dismissed.has(signal.key)) };
+}
 
 /** Рядок списку: заголовок дня або сам запис. */
 type ListItem =
@@ -76,6 +94,7 @@ function MonthSummary({
                           isCustom,
                           income,
                           expense,
+                          saved,
                           canGoBack,
                           canGoForward,
                           onBack,
@@ -88,6 +107,8 @@ function MonthSummary({
     isCustom: boolean;
     income: number;
     expense: number;
+    /** Відкладено в накопичення за період (внески мінус зняття). */
+    saved: number;
     canGoBack: boolean;
     canGoForward: boolean;
     onBack: () => void;
@@ -96,7 +117,8 @@ function MonthSummary({
     onPickPeriod: () => void;
 }) {
     const theme = useTheme();
-    const balance = income - expense;
+    // Відкладене — не витрата, але цими грошима вже не користуєшся: залишок показуємо без нього.
+    const balance = income - expense - saved;
 
     return (
         <View style={[styles.summary, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -134,8 +156,21 @@ function MonthSummary({
                     </Text>
                 </View>
             </View>
+            {saved !== 0 ? (
+                <View style={[styles.savedRow, { borderTopColor: theme.border }]}>
+                    <Text style={[styles.totalLabel, { color: theme.textSecondary }]}>
+                        {saved > 0 ? 'Відкладено в накопичення' : 'Забрано з накопичень'}
+                    </Text>
+                    <Text style={[styles.savedValue, { color: theme.text }]}>
+                        {saved > 0 ? '−' : '+'}
+                        {formatMoney(Math.abs(saved))}
+                    </Text>
+                </View>
+            ) : undefined}
             <View style={[styles.balanceRow, { borderTopColor: theme.border }]}>
-                <Text style={[styles.totalLabel, { color: theme.textSecondary }]}>Залишок</Text>
+                <Text style={[styles.totalLabel, { color: theme.textSecondary }]}>
+                    {saved !== 0 ? 'Вільний залишок' : 'Залишок'}
+                </Text>
                 <Text style={[styles.balance, { color: balance < 0 ? theme.danger : theme.accent }]}>
                     {balance > 0 ? '+' : ''}
                     {formatMoney(balance)}
@@ -213,6 +248,15 @@ export default function MoneyScreen() {
     const { width } = useWindowDimensions();
     const wide = width >= WideBreakpoint;
     const [section, setSection] = useState<MoneySection>('overview');
+    // Розділ, який просять відкрити ззовні, наприклад натисканням на нагадування про підписку.
+    const params = useLocalSearchParams<{ section?: string }>();
+    useEffect(() => {
+        const wanted = SECTIONS.find((option) => option.value === params.section);
+        if (!wanted) return;
+        setSection(wanted.value);
+        // Прибираємо параметр, щоб наступне відкриття вкладки не перемикало розділ знову.
+        router.setParams({ section: undefined });
+    }, [params.section]);
     const [offset, setOffset] = useState(0);
     // Свій період, вибраний у календарі; null — гортаємо місяці.
     const [custom, setCustom] = useState<{ start: string; end: string } | null>(null);
@@ -223,6 +267,12 @@ export default function MoneyScreen() {
     const [previousEntries, setPreviousEntries] = useState<MoneyEntry[]>([]);
     // Категорії витрат: з них беремо ліміти на місяць.
     const [categories, setCategories] = useState<MoneyCategory[]>([]);
+    // Скільки відкладено в накопичення за період: зменшує залишок.
+    const [saved, setSaved] = useState(0);
+    // Прогноз на кінець місяця: лише коли показано поточний місяць.
+    const [forecast, setForecast] = useState<MonthForecast | null>(null);
+    // Сигнали щодо витрат цього місяця, крім схованих.
+    const [signals, setSignals] = useState<MoneySignal[]>([]);
     // Яку форму відкрито: витрати, доходу або жодної.
     const [adding, setAdding] = useState<EntryKind | null>(null);
     const [isBusy, setIsBusy] = useState(false);
@@ -237,6 +287,7 @@ export default function MoneyScreen() {
     const previousRange = custom ? shiftCustomRange(range, -1, now) : reportRange('month', offset - 1, now);
     const canGoBack = custom ? shiftCustomRange(range, -1, now).start >= minDay : offset > -MAX_MONTHS_BACK;
     const canGoForward = custom ? range.end < today : offset < 0;
+    const isCurrentMonth = custom === null && offset === 0;
 
     const goBack = () => {
         if (!canGoBack) return;
@@ -253,20 +304,26 @@ export default function MoneyScreen() {
         try {
             // Списання підписок, день яких настав, з'являються в записах самі.
             await recordSubscriptionCharges().catch(() => 0);
-            const [list, previousList, expenseCategories] = await Promise.all([
+            const [list, previousList, expenseCategories, savedInRange, extras] = await Promise.all([
                 listEntries(range.start, range.end),
                 listEntries(previousRange.start, previousRange.end),
                 listCategories('expense'),
+                savedBetween(range.start, range.end),
+                // Прогноз і сигнали — лише для поточного місяця.
+                isCurrentMonth ? loadOverviewExtras() : Promise.resolve({ forecast: null, signals: [] }),
             ]);
             setEntries(list);
             setPreviousEntries(previousList);
             setCategories(expenseCategories);
+            setSaved(savedInRange);
+            setForecast(extras.forecast);
+            setSignals(extras.signals);
             setError(null);
         } catch {
             setError('Не вдалося відкрити записи.');
             setEntries((prev) => prev ?? []);
         }
-    }, [range.start, range.end, previousRange.start, previousRange.end]);
+    }, [range.start, range.end, previousRange.start, previousRange.end, isCurrentMonth]);
 
     // Перечитуємо, коли вкладка відкривається і коли змінюється період.
     useFocusEffect(
@@ -309,6 +366,12 @@ export default function MoneyScreen() {
             }
             successHaptic();
         });
+    };
+
+    const handleDismissSignal = (signal: MoneySignal) => {
+        tapHaptic();
+        setSignals((prev) => prev.filter((item) => item.key !== signal.key));
+        dismissSignal(signal.key).catch(() => {});
     };
 
     const handleDelete = async (entry: MoneyEntry) => {
@@ -364,6 +427,7 @@ export default function MoneyScreen() {
                                         isCustom={custom !== null}
                                         income={totals.income}
                                         expense={totals.expense}
+                                        saved={saved}
                                         canGoBack={canGoBack}
                                         canGoForward={canGoForward}
                                         onBack={goBack}
@@ -402,6 +466,12 @@ export default function MoneyScreen() {
                                         />
                                     ) : (
                                         <>
+                                            {isCurrentMonth && forecast ? <ForecastCard forecast={forecast} /> : undefined}
+                                            {isCurrentMonth ? (
+                                                <SignalsCard signals={signals} onDismiss={handleDismissSignal} />
+                                            ) : undefined}
+                                            {/* Накопичення показують стан на сьогодні, тож лише в поточному місяці. */}
+                                            {isCurrentMonth ? <SavingsCard onChanged={() => void reload()} /> : undefined}
                                             {/* Ліміти — місячні, тож для свого періоду картки бюджетів немає. */}
                                             {custom ? undefined : (
                                                 <BudgetCard items={budgets} onEdit={() => setBudgetsOpen(true)} />
@@ -569,6 +639,17 @@ const styles = StyleSheet.create({
     balance: {
         fontFamily: Fonts.extrabold,
         fontSize: 24,
+    },
+    savedRow: {
+        flexDirection: 'row',
+        alignItems: 'baseline',
+        justifyContent: 'space-between',
+        paddingTop: Spacing.two,
+        borderTopWidth: StyleSheet.hairlineWidth,
+    },
+    savedValue: {
+        fontFamily: Fonts.extrabold,
+        fontSize: 17,
     },
     error: {
         fontFamily: Fonts.semibold,

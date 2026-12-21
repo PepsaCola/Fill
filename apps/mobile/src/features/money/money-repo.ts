@@ -28,6 +28,8 @@ export type MoneyEntry = {
     /** День, YYYY-MM-DD. */
     day: string;
     createdAt: number;
+    /** Підписка, списання якої записане цим рядком; null — звичайний запис. */
+    subscriptionId: number | null;
 };
 
 /** Доходи й витрати за період, у копійках. */
@@ -173,9 +175,10 @@ export async function listEntries(from: string, to: string): Promise<MoneyEntry[
         note: string | null;
         day: string;
         created_at: number;
+        subscription_id: number | null;
     }>(
         `SELECT e.id, e.kind, e.amount, e.currency, e.original_amount, e.original_currency,
-                e.category_id, c.title, c.emoji, e.note, e.day, e.created_at
+                e.category_id, c.title, c.emoji, e.note, e.day, e.created_at, e.subscription_id
          FROM money_entries e
                   LEFT JOIN money_categories c ON c.id = e.category_id
          WHERE e.day BETWEEN ? AND ?
@@ -199,7 +202,15 @@ export async function listEntries(from: string, to: string): Promise<MoneyEntry[
         note: row.note,
         day: row.day,
         createdAt: row.created_at,
+        subscriptionId: row.subscription_id,
     }));
+}
+
+/** День найпершого запису, YYYY-MM-DD; null — записів ще немає. */
+export async function firstEntryDay(): Promise<string | null> {
+    const db = await getDatabase();
+    const row = await db.getFirstAsync<{ first: string | null }>('SELECT MIN(day) AS first FROM money_entries');
+    return row?.first ?? null;
 }
 
 /** Скільки зароблено й витрачено за період. */

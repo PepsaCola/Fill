@@ -16,6 +16,15 @@ import {
     syncStatementReminder,
     updateStatementReminderSettings,
 } from '@/features/money/import/statement-reminder';
+import {
+    REMINDER_LEADS,
+    type SubscriptionReminderSettings,
+    leadLabel,
+    leadPhrase,
+    loadSubscriptionReminderSettings,
+    syncSubscriptionReminders,
+    updateSubscriptionReminderSettings,
+} from '@/features/money/subscription-reminder';
 import { syncMorningNotification } from '@/features/proactive/morning-notification';
 import {
     type MorningSettings,
@@ -27,7 +36,7 @@ import { ensureNotificationPermission } from '@/features/tasks/task-reminders';
 import { useTheme } from '@/hooks/use-theme';
 import { tapHaptic } from '@/lib/haptics';
 
-import { TextLink, ToggleRow, settingsText } from './settings-section';
+import { Chip, TextLink, ToggleRow, settingsText } from './settings-section';
 
 // Крок кнопок − / + біля часу; точний час вибирається торканням самого часу.
 const STEP_MINUTES = 15;
@@ -38,20 +47,26 @@ export function InitiativesSection() {
     const [morning, setMorning] = useState<MorningSettings | null>(null);
     const [streak, setStreak] = useState<StreakReminderSettings | null>(null);
     const [statement, setStatement] = useState<StatementReminderSettings | null>(null);
+    const [subscription, setSubscription] = useState<SubscriptionReminderSettings | null>(null);
     const [denied, setDenied] = useState(false);
     const [noGoals, setNoGoals] = useState(false);
+    const [noSubscriptions, setNoSubscriptions] = useState(false);
     const [isBusy, setIsBusy] = useState(false);
 
     useEffect(() => {
         let active = true;
-        Promise.all([loadMorningSettings(), loadStreakReminderSettings(), loadStatementReminderSettings()]).then(
-            ([m, s, st]) => {
-                if (!active) return;
-                setMorning(m);
-                setStreak(s);
-                setStatement(st);
-            },
-        );
+        Promise.all([
+            loadMorningSettings(),
+            loadStreakReminderSettings(),
+            loadStatementReminderSettings(),
+            loadSubscriptionReminderSettings(),
+        ]).then(([m, s, st, sub]) => {
+            if (!active) return;
+            setMorning(m);
+            setStreak(s);
+            setStatement(st);
+            setSubscription(sub);
+        });
         return () => {
             active = false;
         };
@@ -96,11 +111,22 @@ export function InitiativesSection() {
             setDenied(result === 'denied');
         });
 
-    if (!morning || !streak || !statement) return null;
+    const applySubscription = (patch: Partial<SubscriptionReminderSettings>) =>
+        void withBusy(async () => {
+            const next = await updateSubscriptionReminderSettings(patch);
+            setSubscription(next);
+            if (patch.enabled) await ensureNotificationPermission();
+            const result = await syncSubscriptionReminders();
+            setDenied(result === 'denied');
+            setNoSubscriptions(result === 'no-subscriptions');
+        });
+
+    if (!morning || !streak || !statement || !subscription) return null;
 
     const morningTime = formatClock(morning.hour, morning.minute);
     const streakTime = formatClock(streak.hour, streak.minute);
     const statementTime = formatClock(statement.hour, statement.minute);
+    const subscriptionTime = formatClock(subscription.hour, subscription.minute);
 
     return (
         <View style={styles.container}>
@@ -156,6 +182,41 @@ export function InitiativesSection() {
                     disabled={isBusy}
                     onChange={(clock) => applyStatement(clock)}
                 />
+            ) : undefined}
+
+            <ToggleRow
+                title="Нагадування про підписки"
+                hint={`Fill нагадає ${leadPhrase(subscription.daysBefore)} о ${subscriptionTime}: яка підписка і скільки спишуть, щоб встигнути скасувати непотрібну.`}
+                value={subscription.enabled}
+                disabled={isBusy}
+                onChange={(enabled) => applySubscription({ enabled })}
+            />
+            {subscription.enabled ? (
+                <>
+                    <View style={styles.chips}>
+                        {REMINDER_LEADS.map((lead) => (
+                            <Chip
+                                key={lead}
+                                label={leadLabel(lead)}
+                                selected={lead === subscription.daysBefore}
+                                onPress={() => {
+                                    if (!isBusy) applySubscription({ daysBefore: lead });
+                                }}
+                            />
+                        ))}
+                    </View>
+                    <TimeRow
+                        title="Коли нагадувати про підписки?"
+                        clock={subscription}
+                        disabled={isBusy}
+                        onChange={(clock) => applySubscription(clock)}
+                    />
+                </>
+            ) : undefined}
+            {subscription.enabled && noSubscriptions ? (
+                <Text style={[settingsText.hint, { color: theme.textSecondary }]}>
+                    Нагадування почнуть приходити, щойно з’явиться перша підписка.
+                </Text>
             ) : undefined}
 
             {denied ? (
@@ -242,6 +303,11 @@ function TimeRow({ title, clock, disabled, onChange }: TimeRowProps) {
 
 const styles = StyleSheet.create({
     container: {
+        gap: Spacing.two,
+    },
+    chips: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
         gap: Spacing.two,
     },
     timeRow: {

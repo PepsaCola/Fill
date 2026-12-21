@@ -15,6 +15,7 @@ import { AppState, Platform, useColorScheme } from 'react-native';
 import { Colors, Fonts } from '@/constants/theme';
 import { isGoalsNotification, refreshStreakReminder } from '@/features/goals/streak-reminder';
 import { isStatementNotification } from '@/features/money/import/statement-reminder';
+import { isSubscriptionNotification, refreshSubscriptionReminders } from '@/features/money/subscription-reminder';
 import { configureNotifications } from '@/features/proactive/morning-notification';
 import {
     handleReminderResponse,
@@ -70,6 +71,11 @@ async function onReminderResponse(response: Notifications.NotificationResponse):
         router.navigate('/money-import');
         return;
     }
+    // Нагадування про списання відкриває «Гроші» → «Підписки».
+    if (isSubscriptionNotification(response)) {
+        router.navigate({ pathname: '/money', params: { section: 'subscriptions' } });
+        return;
+    }
     try {
         const openTasks = await handleReminderResponse(response);
         if (openTasks) router.navigate('/tasks');
@@ -113,10 +119,12 @@ export default function RootLayout() {
         // Під час запуску й повернення в застосунок оновлюємо розклад нагадувань.
         syncTaskReminders().catch(() => {});
         refreshStreakReminder();
+        refreshSubscriptionReminders();
         const appState = AppState.addEventListener('change', (state) => {
             if (state !== 'active') return;
             syncTaskReminders().catch(() => {});
             refreshStreakReminder();
+            refreshSubscriptionReminders();
         });
 
         return () => {

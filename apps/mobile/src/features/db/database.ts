@@ -5,7 +5,7 @@ import { DEFAULT_CATEGORY_BADGE, DEFAULT_GOAL_BADGE, toBadge } from '@/features/
 
 // Локальна база Fill. Усі дані лишаються на пристрої.
 const DATABASE_NAME = 'fill.db';
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 14;
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
@@ -269,6 +269,34 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
             `);
             // Наявні підписки починають записуватися з сьогодні: минулі списання не додаємо заднім числом.
             await db.runAsync('UPDATE subscriptions SET recorded_until = ?', yesterdayKey);
+        }
+        if (version < 14) {
+            // Накопичення: на що відкладає користувач. target — ціль у копійках гривні, deadline — до якого дня (або NULL).
+            // reached_at — коли зібрано всю суму; archived_at — прибране зі списку, але внески лишаються.
+            // savings_moves — внески (amount > 0) і зняття (amount < 0) у копійках гривні.
+            // Внески зменшують вільний залишок місяця, але витратами не вважаються.
+            await db.execAsync(`
+                CREATE TABLE savings_goals (
+                                               id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                               title TEXT NOT NULL,
+                                               badge TEXT NOT NULL,
+                                               target INTEGER NOT NULL,
+                                               deadline TEXT,
+                                               created_at INTEGER NOT NULL,
+                                               reached_at INTEGER,
+                                               archived_at INTEGER
+                );
+                CREATE TABLE savings_moves (
+                                               id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                               goal_id INTEGER NOT NULL REFERENCES savings_goals (id) ON DELETE CASCADE,
+                                               amount INTEGER NOT NULL,
+                                               day TEXT NOT NULL,
+                                               note TEXT,
+                                               created_at INTEGER NOT NULL
+                );
+                CREATE INDEX savings_moves_goal ON savings_moves (goal_id, day);
+                CREATE INDEX savings_moves_day ON savings_moves (day);
+            `);
         }
         await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     });

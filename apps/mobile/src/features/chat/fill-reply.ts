@@ -23,12 +23,19 @@ import {
 } from '@/features/memory/memory-tools';
 import { loadStatementReminderSettings } from '@/features/money/import/statement-reminder';
 import { MONEY_TOOLS, applyMoneyCall, getMoneyContext } from '@/features/money/money-tools';
+import { recordSubscriptionCharges } from '@/features/money/subscription-charges';
+import { loadSubscriptionReminderSettings } from '@/features/money/subscription-reminder';
+import {
+    SUBSCRIPTION_TOOLS,
+    applySubscriptionCall,
+    getSubscriptionsContext,
+} from '@/features/money/subscription-tools';
 import {
     UPDATE_INITIATIVE_TOOL,
     applyInitiativeCall,
     describeInitiatives,
 } from '@/features/proactive/initiative-tools';
-import { loadMorningSettings } from '@/features/proactive/morning-settings';
+import { loadMorningSettings, localDateKey } from '@/features/proactive/morning-settings';
 import { TASK_TOOLS, applyTaskCall, getTasksContext } from '@/features/tasks/task-tools';
 
 import { buildSystemPrompt } from './fill-prompt';
@@ -105,18 +112,36 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
     const userMessages = history.filter((message) => message.role === 'user').length;
     // Підсумки інших чатів: у новому чаті спершу дочікуємося їх, щоб Fill знав, про що говорили раніше.
     if (memorySettings.enabled) await refreshChatSummaries(settings, userMessages);
-    const [snapshot, tasks, goals, money, morning, streakReminder, statementReminder, facts, pastChats] = await Promise.all([
+    // Списання підписок, день яких настав, записуємо до читання грошей: так Fill бачить їх серед витрат.
+    await recordSubscriptionCharges(localDateKey(now)).catch(() => 0);
+    const [
+        snapshot,
+        tasks,
+        goals,
+        moneyBase,
+        subscriptions,
+        morning,
+        streakReminder,
+        statementReminder,
+        subscriptionReminder,
+        facts,
+        pastChats,
+    ] = await Promise.all([
         getCalendarSnapshot(now),
         getTasksContext(now),
         getGoalsContext(now),
         getMoneyContext(now),
+        getSubscriptionsContext(now),
         loadMorningSettings(),
         loadStreakReminderSettings(),
         loadStatementReminderSettings(),
+        loadSubscriptionReminderSettings(),
         getMemoryContext(memorySettings),
         memorySettings.enabled ? getChatSummariesContext() : Promise.resolve(null),
     ]);
     const memory = facts !== null && pastChats ? `${facts}\n\n${pastChats}` : facts;
+    // Підписки — частина грошей: у промпті вони йдуть одразу після них.
+    const money = moneyBase !== null && subscriptions !== null ? `${moneyBase}\n\n${subscriptions}` : moneyBase;
 
     const tools: ToolDefinition[] = [UPDATE_INITIATIVE_TOOL];
     // Пропонувати зміни календаря Fill може лише тоді, коли доступ до календаря увімкнено.
@@ -125,6 +150,7 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
     if (tasks !== null) tools.push(...TASK_TOOLS);
     if (goals !== null) tools.push(...GOAL_TOOLS);
     if (money !== null) tools.push(...MONEY_TOOLS);
+    if (moneyBase !== null && subscriptions !== null) tools.push(...SUBSCRIPTION_TOOLS);
     // Записувати в пам'ять можна, лише коли вона ввімкнена й база доступна.
     const memoryTools = memorySettings.enabled && memory !== null;
     if (memoryTools) tools.push(...MEMORY_TOOLS);
@@ -136,7 +162,7 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
             tasks,
             goals,
             money,
-            initiatives: describeInitiatives(morning, streakReminder, statementReminder),
+            initiatives: describeInitiatives(morning, streakReminder, statementReminder, subscriptionReminder),
             memory,
         }),
         messages: toChatTurns(history),
@@ -169,6 +195,11 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
         const moneyNote = await applyMoneyCall(call);
         if (moneyNote) {
             notes.push(moneyNote);
+            continue;
+        }
+        const subscriptionNote = await applySubscriptionCall(call);
+        if (subscriptionNote) {
+            notes.push(subscriptionNote);
             continue;
         }
         const goalNote = await applyGoalCall(call);

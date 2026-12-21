@@ -4,7 +4,8 @@ import { shiftDayKey } from '@/features/goals/goal-progress';
 import { localDateKey } from '@/features/proactive/morning-settings';
 import { parseDayKey } from '@/lib/day-key';
 
-import { type Currency, isCurrency } from './money-format';
+import { getRate } from './exchange-rates';
+import { BASE_CURRENCY, type Currency, isCurrency } from './money-format';
 import { addCategory } from './money-repo';
 
 /** Як часто списується підписка. */
@@ -106,6 +107,32 @@ export function monthlyAmount(amount: number, period: SubscriptionPeriod): numbe
     if (period === 'week') return Math.round((amount * 52) / 12);
     if (period === 'year') return Math.round(amount / 12);
     return amount;
+}
+
+/** Скільки всі підписки коштують за місяць у гривнях; partial — для якоїсь валюти не було курсу. */
+export type MonthlyTotal = {
+    amount: number;
+    partial: boolean;
+};
+
+/** Підписки в середньому за місяць, у копійках гривні: інші валюти — за сьогоднішнім курсом НБУ. */
+export async function monthlyTotal(subscriptions: Subscription[], today: string): Promise<MonthlyTotal> {
+    let amount = 0;
+    let partial = false;
+    for (const subscription of subscriptions) {
+        const monthly = monthlyAmount(subscription.amount, subscription.period);
+        if (subscription.currency === BASE_CURRENCY) {
+            amount += monthly;
+            continue;
+        }
+        try {
+            const { rate } = await getRate(subscription.currency, today);
+            amount += Math.round(monthly * rate);
+        } catch {
+            partial = true;
+        }
+    }
+    return { amount, partial };
 }
 
 /** «щотижня», «щомісяця», «щороку». */

@@ -10,6 +10,13 @@ import {
     syncStatementReminder,
     updateStatementReminderSettings,
 } from '@/features/money/import/statement-reminder';
+import {
+    type ReminderLead,
+    type SubscriptionReminderSettings,
+    leadPhrase,
+    syncSubscriptionReminders,
+    updateSubscriptionReminderSettings,
+} from '@/features/money/subscription-reminder';
 import { ensureNotificationPermission } from '@/features/tasks/task-reminders';
 
 import { syncMorningNotification } from './morning-notification';
@@ -29,9 +36,9 @@ export const UPDATE_INITIATIVE_TOOL: ToolDefinition = {
         properties: {
             initiative: {
                 type: 'string',
-                enum: ['morning_digest', 'streak_reminder', 'statement_reminder'],
+                enum: ['morning_digest', 'streak_reminder', 'statement_reminder', 'subscription_reminder'],
                 description:
-                    'morning_digest: щоденне сповіщення і огляд дня в чаті. streak_reminder: вечірнє нагадування, якщо за день нічого не записано для цілей. statement_reminder: нагадування першого числа завантажити виписку з банку.',
+                    'morning_digest: щоденне сповіщення і огляд дня в чаті. streak_reminder: вечірнє нагадування, якщо за день нічого не записано для цілей. statement_reminder: нагадування першого числа завантажити виписку з банку. subscription_reminder: нагадування перед списанням підписки.',
             },
             enabled: {
                 type: 'boolean',
@@ -40,6 +47,11 @@ export const UPDATE_INITIATIVE_TOOL: ToolDefinition = {
             time: {
                 type: 'string',
                 description: 'Новий час за місцевим часом у форматі HH:mm, наприклад 07:30. Необов’язково.',
+            },
+            days_before: {
+                type: 'integer',
+                enum: [0, 1, 3],
+                description: 'Лише для subscription_reminder: за скільки днів до списання нагадувати (0 — у сам день). Необов’язково.',
             },
         },
         required: ['initiative'],
@@ -62,6 +74,7 @@ export function describeInitiatives(
     morning: MorningSettings,
     streak: StreakReminderSettings,
     statement: StatementReminderSettings,
+    subscription: SubscriptionReminderSettings,
 ): string {
     const digest = morning.enabled
         ? `увімкнено, щодня о ${formatClock(morning.hour, morning.minute)}`
@@ -72,11 +85,15 @@ export function describeInitiatives(
     const statementText = statement.enabled
         ? `увімкнено, першого числа о ${formatClock(statement.hour, statement.minute)}`
         : 'вимкнено';
+    const subscriptionText = subscription.enabled
+        ? `увімкнено, ${leadPhrase(subscription.daysBefore)} о ${formatClock(subscription.hour, subscription.minute)}`
+        : 'вимкнено';
     return `Ініціативи Fill (що ти робиш сам, без запиту):
 • огляд дня (morning_digest): ${digest}. Це сповіщення у вибраний час і короткий план на день у чаті.
 • нагадування про серію (streak_reminder): ${reminder}. Це вечірнє сповіщення, якщо за день нічого не записано для цілей.
 • нагадування про виписку (statement_reminder): ${statementText}. Це сповіщення першого числа місяця завантажити виписку з банку на «Гроші» → «Імпорт виписки».
-Якщо користувач просить вимкнути, увімкнути чи перенести ініціативу, виклич інструмент ${UPDATE_INITIATIVE_TOOL.name}. Те саме можна зробити в Налаштуваннях → Ініціативи Fill. Якщо в користувача є цілі, а нагадування про серію вимкнене, можеш один раз запропонувати його ввімкнути.`;
+• нагадування про підписки (subscription_reminder): ${subscriptionText}. Це сповіщення перед списанням підписки з назвою й сумою, щоб встигнути скасувати непотрібну.
+Якщо користувач просить вимкнути, увімкнути чи перенести ініціативу, виклич інструмент ${UPDATE_INITIATIVE_TOOL.name}. Те саме можна зробити в Налаштуваннях → Ініціативи Fill. Якщо в користувача є цілі, а нагадування про серію вимкнене, можеш один раз запропонувати його ввімкнути. Так само з підписками: якщо вони є, а нагадування вимкнене, можеш один раз запропонувати.`;
 }
 
 async function applyMorning(
@@ -152,6 +169,32 @@ async function applyStatement(
     }
 }
 
+async function applySubscriptionReminder(
+    enabled: boolean | undefined,
+    clock: { hour: number; minute: number } | null,
+    daysBefore: ReminderLead | undefined,
+): Promise<string> {
+    const patch: Partial<SubscriptionReminderSettings> = { ...clock };
+    if (enabled !== undefined) patch.enabled = enabled;
+    if (daysBefore !== undefined) patch.daysBefore = daysBefore;
+    if (Object.keys(patch).length === 0) return 'Не зрозумів, що саме змінити в нагадуванні про підписки.';
+
+    try {
+        const next = await updateSubscriptionReminderSettings(patch);
+        if (next.enabled) await ensureNotificationPermission();
+        const result = await syncSubscriptionReminders();
+        if (!next.enabled) return 'Нагадування про підписки вимкнено.';
+
+        const base = `Нагадування про підписки увімкнено: ${leadPhrase(next.daysBefore)} о ${formatClock(next.hour, next.minute)}.`;
+        if (result === 'denied') return `${base} Але сповіщення заборонені в налаштуваннях iPhone, тому вони не прийдуть.`;
+        if (result === 'unsupported') return `${base} У браузері сповіщень немає: вони працюють у застосунку на телефоні.`;
+        if (result === 'no-subscriptions') return `${base} Почнуть приходити, щойно з’явиться перша підписка.`;
+        return base;
+    } catch {
+        return 'Не вдалося змінити нагадування про підписки.';
+    }
+}
+
 /**
  * Виконує виклик інструмента і повертає підтвердження для чату.
  * Зміна безпечна й легко повертається назад, тому окремого підтвердження не питаємо.
@@ -166,5 +209,12 @@ export async function applyInitiativeCall(input: Record<string, unknown>): Promi
     if (input.initiative === 'morning_digest') return applyMorning(enabled, clock);
     if (input.initiative === 'streak_reminder') return applyStreak(enabled, clock);
     if (input.initiative === 'statement_reminder') return applyStatement(enabled, clock);
+    if (input.initiative === 'subscription_reminder') {
+        const lead = input.days_before;
+        if (lead !== undefined && lead !== 0 && lead !== 1 && lead !== 3) {
+            return 'Нагадувати можна у день списання, за день або за 3 дні.';
+        }
+        return applySubscriptionReminder(enabled, clock, lead);
+    }
     return 'Такої ініціативи поки немає.';
 }
