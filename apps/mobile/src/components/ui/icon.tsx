@@ -50,6 +50,10 @@ const ICONS = {
     sun: { ios: 'sun.max', android: 'wb_sunny', web: 'wb_sunny' },
     wave: { ios: 'hand.wave', android: 'waving_hand', web: 'waving_hand' },
     warning: { ios: 'exclamationmark.triangle', android: 'warning', web: 'warning' },
+    // Досягнення
+    trophy: { ios: 'trophy.fill', android: 'emoji_events', web: 'emoji_events' },
+    target: { ios: 'target', android: 'track_changes', web: 'track_changes' },
+    savings: { ios: 'banknote', android: 'savings', web: 'savings' },
 } satisfies Record<string, SymbolName>;
 
 export type IconName = keyof typeof ICONS;
@@ -96,6 +100,9 @@ const FALLBACK: Record<IconName, string> = {
     sun: '☼',
     wave: '•',
     warning: '!',
+    trophy: '★',
+    target: '◎',
+    savings: '₴',
 };
 
 type Props = {

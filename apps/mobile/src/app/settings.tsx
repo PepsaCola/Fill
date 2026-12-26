@@ -12,6 +12,9 @@ import {
 } from '@fill/ai';
 
 import { AccessSection } from '@/components/settings/access-section';
+import { AccountSection } from '@/components/settings/account-section';
+import { CurrencySection } from '@/components/settings/currency-section';
+import { ExportSection } from '@/components/settings/export-section';
 import { InitiativesSection } from '@/components/settings/initiatives-section';
 import { MemorySection } from '@/components/settings/memory-section';
 import { ModelPicker } from '@/components/settings/model-picker';
@@ -101,6 +104,13 @@ export default function SettingsScreen() {
 
             <View style={styles.content}>
                 <SettingsSection
+                    icon="lock"
+                    title="Акаунт"
+                    description="Вхід поштою й паролем. Необов’язковий.">
+                    <AccountSection />
+                </SettingsSection>
+
+                <SettingsSection
                     icon="ai"
                     title="Штучний інтелект"
                     description="Який ШІ відповідає за Fill. Можна підключити будь-який.">
@@ -187,6 +197,13 @@ export default function SettingsScreen() {
                 </SettingsSection>
 
                 <SettingsSection
+                    icon="money"
+                    title="Основна валюта"
+                    description="У ній Fill показує підсумки, ліміти й прогноз. Зміна діє одразу.">
+                    <CurrencySection />
+                </SettingsSection>
+
+                <SettingsSection
                     icon="shield"
                     title="Доступи"
                     description="До яких даних телефона Fill може зазирати. Зміни діють одразу.">
@@ -205,6 +222,13 @@ export default function SettingsScreen() {
                     title="Пам’ять"
                     description="Що Fill знає про тебе з розмов. Видно в усіх чатах.">
                     <MemorySection />
+                </SettingsSection>
+
+                <SettingsSection
+                    icon="folder"
+                    title="Твої дані"
+                    description="Збережи копію у файл: для себе чи для іншої програми.">
+                    <ExportSection />
                 </SettingsSection>
             </View>
         </ScrollView>

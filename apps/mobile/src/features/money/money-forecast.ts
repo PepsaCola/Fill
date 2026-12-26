@@ -2,8 +2,9 @@ import { shiftDayKey } from '@/features/goals/goal-progress';
 import { localDateKey } from '@/features/proactive/morning-settings';
 import { parseDayKey } from '@/lib/day-key';
 
+import { loadBaseCurrency } from './base-currency';
 import { getRate } from './exchange-rates';
-import { BASE_CURRENCY } from './money-format';
+import { baseCurrency } from './money-format';
 import { type MoneyEntry, firstEntryDay, listEntries } from './money-repo';
 import { savedBetween } from './savings-repo';
 import { type Subscription, daysBetween, listSubscriptions, nextChargeDay } from './subscriptions';
@@ -34,7 +35,7 @@ export type MonthForecast = {
     expense: number;
     /** Відкладено в накопичення з початку місяця (внески мінус зняття), у копійках. */
     saved: number;
-    /** Підписки, що ще спишуть до кінця місяця, у копійках гривні. */
+    /** Підписки, що ще спишуть до кінця місяця, у копійках основної валюти. */
     subscriptions: { amount: number; count: number; partial: boolean };
     /** Звичайні витрати (без підписок) на день, у копійках. */
     dailyPace: number;
@@ -106,7 +107,7 @@ export type ForecastInput = {
     historyEnd: string;
     /** День найпершого запису взагалі. */
     firstDay: string | null;
-    /** Підписки, що ще спишуть, уже в гривнях. */
+    /** Підписки, що ще спишуть, уже в основній валюті. */
     subscriptions: { amount: number; count: number; partial: boolean };
     /** Відкладено в накопичення з початку місяця; без нього — 0. */
     saved?: number;
@@ -170,12 +171,12 @@ export function computeForecast(input: ForecastInput): MonthForecast {
     };
 }
 
-/** Сума списань у гривнях за сьогоднішнім курсом; partial — для якоїсь валюти не було курсу. */
+/** Сума списань в основній валюті за сьогоднішнім курсом; partial — для якоїсь валюти не було курсу. */
 async function chargesInBase(charges: PendingCharge[], today: string): Promise<MonthForecast['subscriptions']> {
     let amount = 0;
     let partial = false;
     for (const { subscription } of charges) {
-        if (subscription.currency === BASE_CURRENCY) {
+        if (subscription.currency === baseCurrency()) {
             amount += subscription.amount;
             continue;
         }
@@ -191,6 +192,7 @@ async function chargesInBase(charges: PendingCharge[], today: string): Promise<M
 
 /** Прогноз на кінець поточного місяця з даних у базі. */
 export async function loadMonthForecast(now: Date = new Date()): Promise<MonthForecast> {
+    await loadBaseCurrency();
     const today = localDateKey(now);
     const { start: monthStart, end: monthEnd } = monthBounds(today);
     const historyEnd = shiftDayKey(monthStart, -1);

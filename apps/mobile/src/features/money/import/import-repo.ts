@@ -1,6 +1,6 @@
 import { getDatabase } from '@/features/db/database';
 import { shiftDayKey } from '@/features/goals/goal-progress';
-import type { EntryKind } from '@/features/money/money-format';
+import { type EntryKind, baseCurrency } from '@/features/money/money-format';
 
 import type { ImportedRow } from './monobank';
 
@@ -50,7 +50,7 @@ const SUBSCRIPTION_MATCH_DAYS = 3;
 
 /**
  * Автозапис підписки, якому відповідає операція з виписки: та сама витрата ±3 дні,
- * сума в тій самій валюті майже однакова (до 2 %) або в гривнях близька (до 5 %, бо курс банку інший).
+ * сума в тій самій валюті майже однакова (до 2 %) або в основній близька (до 5 %, бо курс банку інший).
  */
 async function findSubscriptionEntry(
     db: Awaited<ReturnType<typeof getDatabase>>,
@@ -64,13 +64,14 @@ async function findSubscriptionEntry(
          WHERE subscription_id IS NOT NULL AND import_key IS NULL AND kind = 'expense'
            AND day BETWEEN ? AND ?
            AND ((original_currency IS NOT NULL AND original_currency = ? AND ABS(original_amount - ?) <= original_amount * 0.02 + 1)
-                OR ABS(amount - ?) <= amount * 0.05)
+                OR (currency = ? AND ABS(amount - ?) <= amount * 0.05))
          ORDER BY ABS(julianday(day) - julianday(?))
          LIMIT 1`,
         from,
         to,
         draft.original?.currency ?? null,
         draft.original?.amount ?? 0,
+        baseCurrency(),
         draft.amount,
         draft.day,
     );
@@ -96,9 +97,10 @@ export async function addImportedEntries(drafts: ImportDraft[]): Promise<number>
             if (subscriptionEntry !== null) {
                 await db.runAsync(
                     `UPDATE money_entries
-                     SET amount = ?, original_amount = ?, original_currency = ?, day = ?, import_key = ?
+                     SET amount = ?, currency = ?, original_amount = ?, original_currency = ?, day = ?, import_key = ?
                      WHERE id = ?`,
                     draft.amount,
+                    baseCurrency(),
                     draft.original?.amount ?? null,
                     draft.original?.currency ?? null,
                     draft.day,
@@ -110,9 +112,10 @@ export async function addImportedEntries(drafts: ImportDraft[]): Promise<number>
             const result = await db.runAsync(
                 `INSERT OR IGNORE INTO money_entries
                      (kind, amount, currency, original_amount, original_currency, category_id, note, day, created_at, import_key)
-                 VALUES (?, ?, 'UAH', ?, ?, ?, ?, ?, ?, ?)`,
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 draft.kind,
                 draft.amount,
+                baseCurrency(),
                 draft.original?.amount ?? null,
                 draft.original?.currency ?? null,
                 draft.categoryId,

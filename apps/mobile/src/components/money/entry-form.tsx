@@ -10,10 +10,11 @@ import { Icon } from '@/components/ui/icon';
 import { Depth, Fonts, Radius, Spacing } from '@/constants/theme';
 import { type RateResult, getRate } from '@/features/money/exchange-rates';
 import {
-    BASE_CURRENCY,
     CURRENCIES,
+    CURRENCY_NAMES,
     type Currency,
     type EntryKind,
+    baseCurrency,
     convertToBase,
     currencySign,
     formatMoney,
@@ -34,12 +35,12 @@ import { successHaptic, tapHaptic, warningHaptic } from '@/lib/haptics';
 
 export type EntryDraft = {
     kind: EntryKind;
-    /** Сума в копійках гривні: з неї рахуються підсумки й бюджети. */
+    /** Сума в копійках основної валюти. */
     amount: number;
     categoryId: number | null;
     note: string;
     day: string;
-    /** Сума й валюта, як їх ввели, якщо не в гривнях. */
+    /** Сума й валюта, як їх ввели, якщо не в основній. */
     original: { amount: number; currency: Currency } | null;
 };
 
@@ -62,21 +63,23 @@ type SheetState = { open: false } | { open: true; category: MoneyCategory | null
 export function EntryForm({ kind, busy, onSave, onCancel, onCategoriesChange }: Props) {
     const theme = useTheme();
     const today = localDateKey(new Date());
+    // Поки форму відкрито, основна валюта та сама: коли її змінюють, вкладка відкривається наново.
+    const [base] = useState(baseCurrency);
     const [categories, setCategories] = useState<MoneyCategory[]>([]);
     const [categoryId, setCategoryId] = useState<number | null>(null);
     const [amountText, setAmountText] = useState('');
     const [note, setNote] = useState('');
     const [day, setDay] = useState(today);
     const [sheet, setSheet] = useState<SheetState>({ open: false });
-    const [currency, setCurrency] = useState<Currency>(BASE_CURRENCY);
+    const [currency, setCurrency] = useState<Currency>(base);
     const [rate, setRate] = useState<RateState>({ status: 'loading' });
 
-    // Курс НБУ на день запису: для переведення суми в гривні й підказки під полем.
+    // Курс НБУ на день запису: для переведення суми в основну валюту й підказки під полем.
     useEffect(() => {
-        if (currency === BASE_CURRENCY) return;
+        if (currency === base) return;
         let cancelled = false;
         setRate({ status: 'loading' });
-        getRate(currency, day)
+        getRate(currency, day, base)
             .then((result) => {
                 if (!cancelled) setRate({ status: 'ready', rate: result });
             })
@@ -86,7 +89,7 @@ export function EntryForm({ kind, busy, onSave, onCancel, onCategoriesChange }: 
         return () => {
             cancelled = true;
         };
-    }, [currency, day]);
+    }, [base, currency, day]);
 
     /** Перечитує категорії; вибирає задану або лишає вибрану, якщо вона ще є. */
     const loadCategories = useCallback(
@@ -138,8 +141,8 @@ export function EntryForm({ kind, busy, onSave, onCancel, onCategoriesChange }: 
     };
 
     const entered = parseMoney(amountText);
-    const isBase = currency === BASE_CURRENCY;
-    // Сума в гривнях: для іншої валюти — лише коли курс уже є.
+    const isBase = currency === base;
+    // Сума в основній валюті: для іншої валюти — лише коли курс уже є.
     const amount =
         entered === null ? null : isBase ? entered : rate.status === 'ready' ? convertToBase(entered, rate.rate.rate) : null;
     const canSave = amount !== null && !busy;
@@ -148,9 +151,9 @@ export function EntryForm({ kind, busy, onSave, onCancel, onCategoriesChange }: 
     const rateHint = (() => {
         if (isBase) return null;
         if (rate.status === 'loading') return 'Дізнаюся курс НБУ…';
-        if (rate.status === 'error') return 'Не вдалося отримати курс НБУ: схоже, немає інтернету. Спробуй пізніше або введи суму в гривнях.';
+        if (rate.status === 'error') return `Не вдалося отримати курс НБУ: схоже, немає інтернету. Спробуй пізніше або введи суму в ${CURRENCY_NAMES[base].inWords}.`;
         const official = `курс НБУ ${formatRate(rate.rate.rate)}${rate.rate.exact ? '' : ', свіжого не вдалося отримати'}`;
-        return amount !== null ? `≈ ${formatMoney(amount)} · ${official}` : `1 ${currencySign(currency)} = ${formatRate(rate.rate.rate)} ₴ · ${official}`;
+        return amount !== null ? `≈ ${formatMoney(amount)} · ${official}` : `1 ${currencySign(currency)} = ${formatRate(rate.rate.rate)} ${currencySign(base)} · ${official}`;
     })();
 
     return (
@@ -176,7 +179,8 @@ export function EntryForm({ kind, busy, onSave, onCancel, onCategoriesChange }: 
             </View>
 
             <View style={styles.currencies}>
-                {CURRENCIES.map((code) => {
+                {/* Основна валюта — перша. */}
+                {[base, ...CURRENCIES.filter((code) => code !== base)].map((code) => {
                     const selected = code === currency;
                     return (
                         <Pressable

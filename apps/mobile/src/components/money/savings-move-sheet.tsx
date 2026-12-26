@@ -94,7 +94,7 @@ function SavingsMoveBody({
             return;
         }
         if (direction === 'out' && minor > goal.saved) {
-            setError(`Тут відкладено лише ${formatMoney(goal.saved)}: більше забрати не вийде.`);
+            setError(`Тут відкладено лише ${formatMoney(goal.saved, goal.currency)}: більше забрати не вийде.`);
             return;
         }
         onMove(goal, direction === 'in' ? minor : -minor, note);
@@ -111,8 +111,8 @@ function SavingsMoveBody({
                     <Badge value={goal.badge} size={44} />
                     <View style={styles.summaryText}>
                         <Text style={[styles.saved, { color: theme.text }]}>
-                            {formatMoney(goal.saved)}
-                            <Text style={[styles.of, { color: theme.textSecondary }]}> з {formatMoney(goal.target)}</Text>
+                            {formatMoney(goal.saved, goal.currency)}
+                            <Text style={[styles.of, { color: theme.textSecondary }]}> з {formatMoney(goal.target, goal.currency)}</Text>
                         </Text>
                         <SavingsBar share={progress?.share ?? goal.saved / goal.target} />
                     </View>
@@ -147,12 +147,12 @@ function SavingsMoveBody({
                         maxLength={14}
                         style={[styles.amountInput, { color: theme.text }]}
                     />
-                    <Text style={[styles.currency, { color: theme.textSecondary }]}>{currencySign('UAH')}</Text>
+                    <Text style={[styles.currency, { color: theme.textSecondary }]}>{currencySign(goal.currency)}</Text>
                 </View>
                 {suggested ? (
                     <View style={styles.chips}>
                         <Chip
-                            label={`За графіком: ${formatMoney(suggested)}`}
+                            label={`За графіком: ${formatMoney(suggested, goal.currency)}`}
                             selected={parseMoney(amount) === suggested}
                             onPress={() => {
                                 setAmount(String(suggested / 100).replace('.', ','));
@@ -184,7 +184,7 @@ function SavingsMoveBody({
                                     <View style={styles.moveText}>
                                         <Text style={[styles.moveAmount, { color: move.amount > 0 ? theme.success : theme.text }]}>
                                             {move.amount > 0 ? '+' : ''}
-                                            {formatMoney(move.amount)}
+                                            {formatMoney(move.amount, goal.currency)}
                                         </Text>
                                         <Text style={[styles.moveNote, { color: theme.textSecondary }]} numberOfLines={1}>
                                             {formatDayMonth(move.day)}

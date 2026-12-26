@@ -1,4 +1,3 @@
-import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -35,6 +34,7 @@ import {
     updateSubscription,
 } from '@/features/money/subscriptions';
 import { localDateKey } from '@/features/proactive/morning-settings';
+import { useLiveReload } from '@/hooks/use-live-reload';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDayMonth } from '@/lib/day-key';
 import { successHaptic, tapHaptic } from '@/lib/haptics';
@@ -171,11 +171,7 @@ export function SubscriptionsPanel() {
         }
     }, [today]);
 
-    useFocusEffect(
-        useCallback(() => {
-            void reload();
-        }, [reload]),
-    );
+    useLiveReload(reload);
 
     const close = () => {
         setEditing(null);

@@ -1,5 +1,4 @@
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -11,7 +10,7 @@ import { Button3D } from '@/components/ui/button-3d';
 import { Icon } from '@/components/ui/icon';
 import { Depth, Fonts, Radius, Spacing } from '@/constants/theme';
 import { monthBounds } from '@/features/money/money-forecast';
-import { formatMoney } from '@/features/money/money-format';
+import { baseCurrency, formatMoney } from '@/features/money/money-format';
 import {
     type SavingsProgress,
     formatDeadline,
@@ -31,9 +30,11 @@ import {
     listSavingsMoves,
     listSavingsMovesBetween,
     restoreSavingsGoal,
+    totalSaved,
     updateSavingsGoal,
 } from '@/features/money/savings-repo';
 import { localDateKey } from '@/features/proactive/morning-settings';
+import { useLiveReload } from '@/hooks/use-live-reload';
 import { useTheme } from '@/hooks/use-theme';
 import { parseDayKey } from '@/lib/day-key';
 import { successHaptic, tapHaptic } from '@/lib/haptics';
@@ -83,7 +84,7 @@ function GoalRow({
                         </Text>
                     </View>
                     <Text style={[styles.rowAmount, { color: theme.textSecondary }]} numberOfLines={1}>
-                        {formatMoney(goal.saved)} з {formatMoney(goal.target)}
+                        {formatMoney(goal.saved, goal.currency)} з {formatMoney(goal.target, goal.currency)}
                         {goal.deadline && progress.status !== 'reached' ? ` · до ${formatDeadline(goal.deadline, today)}` : ''}
                     </Text>
                     <SavingsBar share={progress.share} />
@@ -103,6 +104,8 @@ export function SavingsCard({ onChanged }: { onChanged?: () => void }) {
     const [goals, setGoals] = useState<SavingsGoalWithSaved[] | null>(null);
     // Внески за останні місяці: для розрахунку графіка кожного накопичення.
     const [recentMoves, setRecentMoves] = useState<SavingsMove[]>([]);
+    // Відкладено разом, в основній валюті.
+    const [total, setTotal] = useState(0);
     const [showArchived, setShowArchived] = useState(false);
     // Вікно зміни: 'new' — нове накопичення; null — закрите.
     const [editing, setEditing] = useState<SavingsGoalWithSaved | 'new' | null>(null);
@@ -114,8 +117,11 @@ export function SavingsCard({ onChanged }: { onChanged?: () => void }) {
     const reload = useCallback(async () => {
         try {
             const [list, moves] = await Promise.all([listSavingsGoals(true), listSavingsMovesBetween(paceFrom(today), today)]);
+            setTotal(await totalSaved(list.filter((goal) => goal.archivedAt === null)));
             setGoals(list);
             setRecentMoves(moves);
+            // Накопичення могли змінити або видалити на іншому пристрої.
+            setOpen((current) => (current ? (list.find((goal) => goal.id === current.id) ?? null) : null));
             setError(null);
         } catch {
             setError('Не вдалося відкрити накопичення.');
@@ -123,11 +129,23 @@ export function SavingsCard({ onChanged }: { onChanged?: () => void }) {
         }
     }, [today]);
 
-    useFocusEffect(
-        useCallback(() => {
-            void reload();
-        }, [reload]),
-    );
+    useLiveReload(reload);
+
+    // Відкрите вікно теж показує свіже: після кожного перечитування open — новий об'єкт.
+    useEffect(() => {
+        if (!open) return;
+        let active = true;
+        listSavingsMoves(open.id)
+            .then((moves) => {
+                if (active) setOpenMoves(moves);
+            })
+            .catch(() => {
+                if (active) setOpenMoves((prev) => prev ?? []);
+            });
+        return () => {
+            active = false;
+        };
+    }, [open]);
 
     const progressOf = (goal: SavingsGoalWithSaved): SavingsProgress =>
         savingsProgress(
@@ -137,11 +155,8 @@ export function SavingsCard({ onChanged }: { onChanged?: () => void }) {
         );
 
     const openGoal = (goal: SavingsGoalWithSaved) => {
-        setOpen(goal);
         setOpenMoves(null);
-        listSavingsMoves(goal.id)
-            .then(setOpenMoves)
-            .catch(() => setOpenMoves([]));
+        setOpen(goal);
     };
 
     const closeAll = () => {
@@ -188,20 +203,16 @@ export function SavingsCard({ onChanged }: { onChanged?: () => void }) {
     };
 
     const handleDeleteMove = (move: SavingsMove) => {
-        void run(async () => {
-            await deleteSavingsMove(move.id);
-            // Вікно лишається відкритим: оновлюємо в ньому суму й історію.
-            const [list, moves] = await Promise.all([listSavingsGoals(true), listSavingsMoves(move.goalId)]);
-            setOpen(list.find((item) => item.id === move.goalId) ?? null);
-            setOpenMoves(moves);
-        });
+        // Вікно лишається відкритим: суму й історію в ньому оновить перечитування.
+        void run(() => deleteSavingsMove(move.id));
     };
 
     if (goals === null) return null;
 
     const active = goals.filter((goal) => goal.archivedAt === null);
     const archived = goals.filter((goal) => goal.archivedAt !== null);
-    const totalSaved = active.reduce((sum, goal) => sum + goal.saved, 0);
+    // Суми в інших валютах переведено за сьогоднішнім курсом.
+    const isMixed = active.some((goal) => goal.currency !== baseCurrency());
 
     return (
         <Animated.View entering={softFade()} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -209,7 +220,10 @@ export function SavingsCard({ onChanged }: { onChanged?: () => void }) {
                 <Icon name="money" size={17} weight="semibold" color={theme.accent} />
                 <Text style={[styles.title, { color: theme.text }]}>Накопичення</Text>
                 {active.length > 0 ? (
-                    <Text style={[styles.titleTotal, { color: theme.accent }]}>{formatMoney(totalSaved)}</Text>
+                    <Text style={[styles.titleTotal, { color: theme.accent }]}>
+                        {isMixed ? '≈ ' : ''}
+                        {formatMoney(total)}
+                    </Text>
                 ) : undefined}
             </View>
 
@@ -239,7 +253,7 @@ export function SavingsCard({ onChanged }: { onChanged?: () => void }) {
                             <View key={goal.id} style={[styles.archivedRow, { borderColor: theme.border }]}>
                                 <Badge value={goal.badge} size={30} />
                                 <Text style={[styles.archivedText, { color: theme.textSecondary }]} numberOfLines={1}>
-                                    {goal.title} · {formatMoney(goal.saved)} з {formatMoney(goal.target)}
+                                    {goal.title} · {formatMoney(goal.saved, goal.currency)} з {formatMoney(goal.target, goal.currency)}
                                 </Text>
                                 <TextLink label="Повернути" onPress={() => void run(() => restoreSavingsGoal(goal.id))} />
                             </View>

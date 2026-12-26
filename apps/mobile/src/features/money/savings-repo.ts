@@ -1,9 +1,13 @@
 import { type BadgeKey, toBadge } from '@/features/badges/badges';
 import { getDatabase } from '@/features/db/database';
+import { localDateKey } from '@/features/proactive/morning-settings';
+
+import { loadBaseCurrency } from './base-currency';
+import { loadConverter } from './exchange-rates';
 
 // Найдовша назва накопичення.
 export const MAX_SAVINGS_TITLE = 40;
-// Найбільша ціль і найбільший внесок: 100 мільйонів гривень, у копійках.
+// Найбільша ціль і найбільший внесок: 100 мільйонів у валюті накопичення, у копійках.
 export const MAX_SAVINGS_AMOUNT = 100_000_000 * 100;
 // Найдовша примітка до внеску.
 const MAX_NOTE = 80;
@@ -15,13 +19,15 @@ export const SAVINGS_BADGES: BadgeKey[] = [
 
 export const DEFAULT_SAVINGS_BADGE: BadgeKey = 'money';
 
-/** Накопичення: на що відкладає користувач. Суми — у копійках гривні. */
+/** Накопичення: на що відкладає користувач. Суми — у копійках його валюти. */
 export type SavingsGoal = {
     id: number;
     title: string;
     badge: BadgeKey;
     /** Скільки треба зібрати. */
     target: number;
+    /** Валюта накопичення: та, що була основною, коли його створили. Далі не змінюється. */
+    currency: string;
     /** До якого дня, YYYY-MM-DD; null — без строку. */
     deadline: string | null;
     createdAt: number;
@@ -59,6 +65,7 @@ type GoalRow = {
     title: string;
     badge: string;
     target: number;
+    currency: string;
     deadline: string | null;
     created_at: number;
     reached_at: number | null;
@@ -76,7 +83,7 @@ type MoveRow = {
 };
 
 const GOAL_SELECT = `
-    SELECT g.id, g.title, g.badge, g.target, g.deadline, g.created_at, g.reached_at, g.archived_at,
+    SELECT g.id, g.title, g.badge, g.target, g.currency, g.deadline, g.created_at, g.reached_at, g.archived_at,
            (SELECT SUM(m.amount) FROM savings_moves m WHERE m.goal_id = g.id) AS saved
     FROM savings_goals g`;
 
@@ -86,6 +93,7 @@ function rowToGoal(row: GoalRow): SavingsGoalWithSaved {
         title: row.title,
         badge: toBadge(row.badge, DEFAULT_SAVINGS_BADGE),
         target: row.target,
+        currency: row.currency,
         deadline: row.deadline,
         createdAt: row.created_at,
         reachedAt: row.reached_at,
@@ -150,15 +158,17 @@ async function refreshReached(id: number): Promise<void> {
     }
 }
 
-/** Додає накопичення. null — порожня назва чи неправильна сума. */
+/** Додає накопичення в основній валюті. null — порожня назва чи неправильна сума. */
 export async function addSavingsGoal(draft: SavingsGoalDraft): Promise<number | null> {
     if (!validDraft(draft)) return null;
+    const currency = await loadBaseCurrency();
     const db = await getDatabase();
     const result = await db.runAsync(
-        'INSERT INTO savings_goals (title, badge, target, deadline, created_at) VALUES (?, ?, ?, ?, ?)',
+        'INSERT INTO savings_goals (title, badge, target, currency, deadline, created_at) VALUES (?, ?, ?, ?, ?, ?)',
         cleanTitle(draft.title),
         draft.badge,
         Math.round(draft.target),
+        currency,
         isDayKey(draft.deadline) ? draft.deadline : null,
         Date.now(),
     );
@@ -272,13 +282,29 @@ export async function listSavingsMovesBetween(from: string, to: string): Promise
     return rows.map(rowToMove);
 }
 
-/** Скільки відкладено за період: внески мінус зняття, у копійках. Може бути від'ємним. */
+/**
+ * Скільки відкладено за період: внески мінус зняття, у копійках основної валюти. Може бути від'ємним.
+ * Внески в іншій валюті переводимо за курсом на їхній день.
+ */
 export async function savedBetween(from: string, to: string): Promise<number> {
+    await loadBaseCurrency();
     const db = await getDatabase();
-    const row = await db.getFirstAsync<{ total: number | null }>(
-        'SELECT SUM(amount) AS total FROM savings_moves WHERE day BETWEEN ? AND ?',
+    const rows = await db.getAllAsync<{ currency: string; day: string; total: number }>(
+        `SELECT g.currency, m.day, SUM(m.amount) AS total
+         FROM savings_moves m JOIN savings_goals g ON g.id = m.goal_id
+         WHERE m.day BETWEEN ? AND ?
+         GROUP BY g.currency, m.day`,
         from,
         to,
     );
-    return row?.total ?? 0;
+    const convert = await loadConverter(rows);
+    return rows.reduce((sum, row) => sum + convert(row.total, row.currency, row.day), 0);
+}
+
+/** Скільки відкладено разом, у копійках основної валюти за сьогоднішнім курсом. */
+export async function totalSaved(goals: SavingsGoalWithSaved[]): Promise<number> {
+    await loadBaseCurrency();
+    const today = localDateKey(new Date());
+    const convert = await loadConverter(goals.map(({ currency }) => ({ currency, day: today })));
+    return goals.reduce((sum, goal) => sum + convert(goal.saved, goal.currency, today), 0);
 }

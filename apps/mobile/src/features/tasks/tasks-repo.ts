@@ -178,6 +178,9 @@ export async function completeTask(id: number, now: Date = new Date()): Promise<
             Math.max(startOfTomorrow(now), task.remindAt + 1),
         );
         await moveToOccurrence(id, next);
+        // Повторювана задача не закривається, тому виконання рахуємо окремо — для досягнень.
+        const db = await getDatabase();
+        await db.runAsync('UPDATE tasks SET done_count = done_count + 1 WHERE id = ?', [id]);
         await logTaskToGoal(task, now);
         return { kind: 'next', remindAt: next };
     }

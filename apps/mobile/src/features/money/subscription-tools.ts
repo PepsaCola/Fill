@@ -3,14 +3,15 @@ import type { ToolCall, ToolDefinition } from '@fill/ai';
 import { shiftDayKey } from '@/features/goals/goal-progress';
 import { localDateKey } from '@/features/proactive/morning-settings';
 
+import { loadBaseCurrency } from './base-currency';
+import { builtInName } from './category-codes';
 import { normalizeDescription } from './import/import-repo';
-import { BASE_CURRENCY, CURRENCIES, formatMoney, isCurrency } from './money-format';
+import { CURRENCIES, CURRENCY_NAMES, baseCurrency, formatMoney, isCurrency } from './money-format';
 import { listCategories } from './money-repo';
 import { detectSubscriptions, guessBadge, linkSubscriptionEntries } from './subscription-detect';
 import { refreshSubscriptionReminders } from './subscription-reminder';
 import {
     MAX_SUBSCRIPTION_TITLE,
-    SUBSCRIPTION_CATEGORY_TITLE,
     SUBSCRIPTION_PERIODS,
     type Subscription,
     type SubscriptionDraft,
@@ -44,7 +45,7 @@ export const ADD_SUBSCRIPTION_TOOL: ToolDefinition = {
             currency: {
                 type: 'string',
                 enum: [...CURRENCIES],
-                description: 'Валюта списання: UAH (за замовчуванням), USD, EUR, PLN або GBP.',
+                description: 'Валюта списання. Не вказуй, якщо вона основна.',
             },
             period: {
                 type: 'string',
@@ -146,7 +147,7 @@ export async function getSubscriptionsContext(now: Date = new Date()): Promise<s
         const lines = subscriptions.map((subscription) => {
             const next = nextChargeDay(subscription.startDay, subscription.period, today);
             const record = subscription.autoRecord
-                ? `записується у витрати (${categoryTitle.get(subscription.categoryId ?? -1) ?? SUBSCRIPTION_CATEGORY_TITLE})`
+                ? `записується у витрати (${categoryTitle.get(subscription.categoryId ?? -1) ?? builtInName('subscriptions')})`
                 : 'у витрати не записується';
             return `• #${subscription.id} ${subscription.title}: ${formatMoney(subscription.amount, subscription.currency)} ${periodWord(subscription.period)}, наступне списання ${next}, ${record}`;
         });
@@ -182,14 +183,15 @@ export async function applySubscriptionCall(call: ToolCall): Promise<string | nu
 
     try {
         const today = localDateKey(new Date());
+        await loadBaseCurrency();
 
         if (call.name === ADD_SUBSCRIPTION_TOOL.name) {
             const title = typeof call.input.title === 'string' ? call.input.title.replace(/\s+/g, ' ').trim() : '';
             if (!title) return 'Не зрозумів назву підписки.';
             const amount = parseAmount(call.input.amount);
             if (amount === null) return 'Не зрозумів суму підписки.';
-            const currency = call.input.currency ?? BASE_CURRENCY;
-            if (!isCurrency(currency)) return 'Такої валюти поки немає: напиши суму в гривнях.';
+            const currency = call.input.currency ?? baseCurrency();
+            if (!isCurrency(currency)) return `Такої валюти поки немає: напиши суму в ${CURRENCY_NAMES[baseCurrency()].inWords}.`;
             if (!isSubscriptionPeriod(call.input.period)) return 'Не зрозумів, як часто списують: щотижня, щомісяця чи щороку.';
             const day = parseDay(call.input.next_charge_day, today);
             if (day === null) return 'Не зрозумів, коли списання. Напиши дату найближчого списання.';

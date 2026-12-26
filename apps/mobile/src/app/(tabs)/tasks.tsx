@@ -1,4 +1,3 @@
-import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
     ActivityIndicator,
@@ -34,6 +33,7 @@ import {
     rescheduleTask,
     setTaskGoal,
 } from '@/features/tasks/tasks-repo';
+import { useLiveReload } from '@/hooks/use-live-reload';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDayWeekday } from '@/lib/day-key';
 import { softFade } from '@/lib/motion';
@@ -162,12 +162,8 @@ export default function TasksScreen() {
         }
     }, []);
 
-    // Оновлюємо список щоразу, коли вкладка відкривається: задачі могли змінити в чаті.
-    useFocusEffect(
-        useCallback(() => {
-            void reload();
-        }, [reload]),
-    );
+    // Оновлюємо список, коли вкладка відкривається: задачі могли змінити в чаті чи на іншому пристрої.
+    useLiveReload(reload);
 
     // Виконує зміну і перечитує список. Поки триває зміна, інші дії неактивні.
     const run = async (action: () => Promise<unknown>) => {

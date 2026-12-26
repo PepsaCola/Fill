@@ -254,6 +254,8 @@ const styles = StyleSheet.create({
     },
     addInput: {
         flex: 1,
+        // У браузері поле має власну найменшу ширину й на вузькому екрані виштовхувало б кнопку за край.
+        minWidth: 0,
     },
     list: {
         borderRadius: Radius.md,
@@ -274,6 +276,7 @@ const styles = StyleSheet.create({
     },
     editInput: {
         flex: 1,
+        minWidth: 0,
         paddingVertical: Spacing.two,
     },
     iconButton: {

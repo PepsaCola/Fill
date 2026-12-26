@@ -4,9 +4,10 @@ import { shiftDayKey } from '@/features/goals/goal-progress';
 import { localDateKey } from '@/features/proactive/morning-settings';
 import { parseDayKey } from '@/lib/day-key';
 
+import { loadBaseCurrency } from './base-currency';
 import { getRate } from './exchange-rates';
-import { BASE_CURRENCY, type Currency, isCurrency } from './money-format';
-import { addCategory } from './money-repo';
+import { type Currency, isCurrency } from './money-format';
+import { ensureBuiltIn } from './money-repo';
 
 /** Як часто списується підписка. */
 export type SubscriptionPeriod = 'week' | 'month' | 'year';
@@ -54,9 +55,6 @@ export type SubscriptionDraft = {
     categoryId: number | null;
     autoRecord: boolean;
 };
-
-// Категорія для підписок, якщо користувач не вибрав іншу.
-export const SUBSCRIPTION_CATEGORY_TITLE = 'Підписки';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -109,19 +107,20 @@ export function monthlyAmount(amount: number, period: SubscriptionPeriod): numbe
     return amount;
 }
 
-/** Скільки всі підписки коштують за місяць у гривнях; partial — для якоїсь валюти не було курсу. */
+/** Скільки всі підписки коштують за місяць в основній валюті; partial — для якоїсь валюти не було курсу. */
 export type MonthlyTotal = {
     amount: number;
     partial: boolean;
 };
 
-/** Підписки в середньому за місяць, у копійках гривні: інші валюти — за сьогоднішнім курсом НБУ. */
+/** Підписки в середньому за місяць, у копійках основної валюти: інші валюти — за сьогоднішнім курсом НБУ. */
 export async function monthlyTotal(subscriptions: Subscription[], today: string): Promise<MonthlyTotal> {
+    const base = await loadBaseCurrency();
     let amount = 0;
     let partial = false;
     for (const subscription of subscriptions) {
         const monthly = monthlyAmount(subscription.amount, subscription.period);
-        if (subscription.currency === BASE_CURRENCY) {
+        if (subscription.currency === base) {
             amount += monthly;
             continue;
         }
@@ -205,10 +204,9 @@ function yesterdayKey(): string {
     return shiftDayKey(localDateKey(new Date()), -1);
 }
 
-/** Категорія «Підписки»: наявна або нова. */
+/** Категорія «Підписки», куди йдуть списання, якщо людина не вибрала іншу: наявна або нова. */
 export async function ensureSubscriptionCategory(): Promise<number> {
-    const category = await addCategory('expense', { title: SUBSCRIPTION_CATEGORY_TITLE, emoji: 'receipt', monthlyBudget: null });
-    return category.id;
+    return (await ensureBuiltIn('expense', 'subscriptions', 'receipt')).id;
 }
 
 /** Додає підписку. null — порожня назва чи сума. Списання записуються з сьогоднішнього дня. */

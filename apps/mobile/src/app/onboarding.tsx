@@ -6,9 +6,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { isAiConfigured } from '@fill/ai';
 
+import { Chip } from '@/components/settings/settings-section';
 import { Button3D } from '@/components/ui/button-3d';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
+import { setFirstBaseCurrency, suggestBaseCurrency } from '@/features/money/base-currency';
+import { CURRENCIES, CURRENCY_NAMES, type Currency, currencySign } from '@/features/money/money-format';
 import { markOnboardingDone } from '@/features/onboarding/onboarding-storage';
 import { loadAiSettings } from '@/features/settings/ai-settings-storage';
 import { useTheme } from '@/hooks/use-theme';
@@ -20,6 +23,8 @@ type Slide = {
     text: string;
     /** Приклади фраз, які можна написати Fill. */
     examples?: string[];
+    /** Під текстом — вибір основної валюти. */
+    picksCurrency?: boolean;
 };
 
 const SLIDES: Slide[] = [
@@ -40,17 +45,27 @@ const SLIDES: Slide[] = [
         text: 'Ключ ШІ зберігається лише на цьому пристрої. До календаря та інших даних я отримую доступ, тільки коли ти дозволиш. Будь-яку мою ініціативу можна вимкнути, навіть просто попросивши в чаті.',
     },
     {
+        icon: 'money',
+        title: 'У якій валюті рахуємо?',
+        text: 'У ній я показуватиму підсумки, ліміти й прогноз. Витрати можна записувати і в іншій, а змінити вибір — будь-коли в налаштуваннях.',
+        picksCurrency: true,
+    },
+    {
         icon: 'ai',
         title: 'Підключи ШІ',
         text: 'Я працюю з Claude, OpenAI, Gemini, OpenRouter або локальною Ollama. Потрібен лише ключ API, це займе хвилину.',
     },
 ];
 
+const CURRENCY_STEP = SLIDES.findIndex(({ picksCurrency }) => picksCurrency);
+
 /** Знайомство з Fill під час першого запуску. */
 export default function OnboardingScreen() {
     const theme = useTheme();
     const [step, setStep] = useState(0);
     const [aiReady, setAiReady] = useState(false);
+    // Спершу — здогад за регіоном пристрою; null, доки базу не прочитано.
+    const [currency, setCurrency] = useState<Currency | null>(null);
     const [isLeaving, setIsLeaving] = useState(false);
 
     // Якщо ШІ вже налаштовано, на останній картці просто переходимо в чат.
@@ -59,6 +74,12 @@ export default function OnboardingScreen() {
         loadAiSettings()
             .then((settings) => {
                 if (active) setAiReady(isAiConfigured(settings));
+            })
+            .catch(() => {});
+        suggestBaseCurrency()
+            .then((suggested) => {
+                // Людина могла вже вибрати сама.
+                if (active) setCurrency((chosen) => chosen ?? suggested);
             })
             .catch(() => {});
         return () => {
@@ -72,6 +93,8 @@ export default function OnboardingScreen() {
     const finish = async (openSettings: boolean) => {
         if (isLeaving) return;
         setIsLeaving(true);
+        // Не вдалося зберегти валюту — знайомство не затримуємо: її можна вибрати в налаштуваннях.
+        if (currency) await setFirstBaseCurrency(currency).catch(() => {});
         await markOnboardingDone().catch(() => {});
         router.replace('/');
         if (openSettings) router.push('/settings');
@@ -100,13 +123,14 @@ export default function OnboardingScreen() {
                             />
                         ))}
                     </View>
-                    {isLast ? undefined : (
+                    {step >= CURRENCY_STEP ? undefined : (
                         <Pressable
                             accessibilityRole="button"
                             hitSlop={12}
                             onPress={() => {
                                 tapHaptic();
-                                setStep(SLIDES.length - 1);
+                                // Валюту показуємо завжди: від неї залежать усі суми.
+                                setStep(CURRENCY_STEP);
                             }}>
                             <Text style={[styles.skip, { color: theme.textSecondary }]}>Пропустити</Text>
                         </Pressable>
@@ -134,6 +158,18 @@ export default function OnboardingScreen() {
                                         ]}>
                                         <Text style={[styles.exampleText, { color: theme.onAccent }]}>{example}</Text>
                                     </View>
+                                ))}
+                            </View>
+                        ) : undefined}
+                        {slide.picksCurrency ? (
+                            <View style={styles.currencies}>
+                                {CURRENCIES.map((item) => (
+                                    <Chip
+                                        key={item}
+                                        label={`${currencySign(item)} ${CURRENCY_NAMES[item].title}`}
+                                        selected={item === currency}
+                                        onPress={() => setCurrency(item)}
+                                    />
                                 ))}
                             </View>
                         ) : undefined}
@@ -247,6 +283,13 @@ const styles = StyleSheet.create({
         fontFamily: Fonts.semibold,
         fontSize: 15,
     },
+    currencies: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        gap: Spacing.two,
+        marginTop: Spacing.two,
+    },
     buttons: {
         gap: Spacing.two,
     },
@@ -254,4 +297,4 @@ const styles = StyleSheet.create({
         alignSelf: 'center',
         paddingVertical: Spacing.two,
     },
-});
+});

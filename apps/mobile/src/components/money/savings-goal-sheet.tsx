@@ -8,7 +8,7 @@ import { Button3D } from '@/components/ui/button-3d';
 import { Calendar } from '@/components/ui/calendar';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
 import { shiftDayKey } from '@/features/goals/goal-progress';
-import { currencySign, parseMoney } from '@/features/money/money-format';
+import { baseCurrency, currencySign, parseMoney } from '@/features/money/money-format';
 import {
     DEFAULT_SAVINGS_BADGE,
     MAX_SAVINGS_AMOUNT,
@@ -133,7 +133,7 @@ function SavingsGoalBody({ goal, onSave, onArchive, onDelete, onClose }: Omit<Pr
                         maxLength={14}
                         style={[styles.amountInput, { color: theme.text }]}
                     />
-                    <Text style={[styles.currency, { color: theme.textSecondary }]}>{currencySign('UAH')}</Text>
+                    <Text style={[styles.currency, { color: theme.textSecondary }]}>{currencySign(goal?.currency ?? baseCurrency())}</Text>
                 </View>
 
                 <ToggleRow

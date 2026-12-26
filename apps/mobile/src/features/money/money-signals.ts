@@ -2,24 +2,28 @@ import { shiftDayKey } from '@/features/goals/goal-progress';
 import { localDateKey } from '@/features/proactive/morning-settings';
 import { formatDayMonth, parseDayKey } from '@/lib/day-key';
 
+import { loadBaseCurrency } from './base-currency';
 import { getRate } from './exchange-rates';
 import { type MonthForecast, loadMonthForecast, monthBounds, pendingCharges } from './money-forecast';
-import { BASE_CURRENCY, formatMoney } from './money-format';
+import { baseCurrency, formatMoney, threshold } from './money-format';
 import { type MoneyCategory, type MoneyEntry, firstEntryDay, listCategories, listEntries } from './money-repo';
+import { type SavingsProgress, savingsProgress } from './savings-progress';
+import { type SavingsGoal, listSavingsGoals, listSavingsMovesBetween } from './savings-repo';
 import { daysBetween, listSubscriptions } from './subscriptions';
 
 // За скільки повних попередніх місяців рахувати «як зазвичай».
 const HISTORY_MONTHS = 3;
+// Пороги сум задано в гривнях; для іншої валюти threshold() бере приблизно таку саму суму.
 // «Місяць у мінусі» — від 100 ₴: кілька гривень мінуса в оцінці нічого не значать.
-const NEGATIVE_MIN = 100 * 100;
+const NEGATIVE_MIN = 100;
 // Категорія «росте», якщо витрачено щонайменше на 40 % більше, ніж зазвичай на цей день…
 const GROWTH_SHARE = 1.4;
 // …і різниця не менша за 300 ₴: дрібниці не варті уваги.
-const GROWTH_MIN_DIFF = 300 * 100;
+const GROWTH_MIN_DIFF = 300;
 // Разова витрата «велика», якщо втричі більша за звичайну в категорії…
 const BIG_FACTOR = 3;
 // …і не менша за 1 000 ₴.
-const BIG_MIN_AMOUNT = 1000 * 100;
+const BIG_MIN_AMOUNT = 1000;
 // Скільки витрат категорії в історії потрібно, щоб знати «звичайну».
 const BIG_MIN_HISTORY = 5;
 // За скільки останніх днів шукати великі витрати.
@@ -29,12 +33,22 @@ const BUDGET_MIN_DAYS = 7;
 // «Добрий знак»: загальні звичайні витрати щонайменше на 15 % нижчі за звичні…
 const DOWN_SHARE = 0.85;
 // …на 500 ₴ і більше…
-const DOWN_MIN_DIFF = 500 * 100;
+const DOWN_MIN_DIFF = 500;
 // …і минуло хоча б 7 днів місяця, щоб не радіти завчасно.
 const DOWN_MIN_DAY = 7;
+// Про внесок у накопичення нагадуємо лише в останні 10 днів місяця: раніше ще є час.
+const SAVINGS_DAYS_LEFT = 10;
+// Менше 100 ₴ до плану — не варте нагадування.
+const SAVINGS_MIN_LEFT = 100;
 
 /** Що саме помітив застосунок. */
-export type SignalKind = 'negative_month' | 'budget_pace' | 'big_expense' | 'category_growth' | 'spending_down';
+export type SignalKind =
+    | 'negative_month'
+    | 'budget_pace'
+    | 'big_expense'
+    | 'category_growth'
+    | 'savings_due'
+    | 'spending_down';
 
 /** danger — варто зважити зараз; warn — варто знати; good — добрий знак. */
 export type SignalLevel = 'danger' | 'warn' | 'good';
@@ -46,7 +60,7 @@ export type MoneySignal = {
     level: SignalLevel;
     title: string;
     detail: string;
-    /** Значок категорії, якщо сигнал про категорію. */
+    /** Значок категорії чи накопичення, якщо сигнал про них. */
     emoji: string | null;
     /** Для впорядкування всередині одного рівня: більше — важливіше. */
     weight: number;
@@ -66,8 +80,10 @@ export type SignalsInput = {
     categories: MoneyCategory[];
     /** Прогноз на кінець місяця; null — не вдалося порахувати. */
     forecast: MonthForecast | null;
-    /** Підписки, що ще спишуть до кінця місяця, у копійках гривні за категоріями. */
+    /** Підписки, що ще спишуть до кінця місяця, у копійках основної валюти за категоріями. */
     pendingByCategory: Map<number, number>;
+    /** Активні накопичення з їхнім прогресом. */
+    savings?: { goal: Pick<SavingsGoal, 'id' | 'title' | 'badge'>; progress: SavingsProgress }[];
 };
 
 /** Звичайна витрата: не списання підписки. */
@@ -127,9 +143,9 @@ function median(values: number[]): number {
     return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-/** Оцінка до цілих гривень: «≈ 4 429 ₴», а не «≈ 4 428,57 ₴». */
-function rough(amount: number): string {
-    return formatMoney(Math.round(amount / 100) * 100);
+/** Оцінка до цілих: «≈ 4 429 ₴», а не «≈ 4 428,57 ₴». */
+function rough(amount: number, currency?: string): string {
+    return formatMoney(Math.round(amount / 100) * 100, currency);
 }
 
 function percent(share: number): string {
@@ -150,7 +166,7 @@ export function computeSignals(input: SignalsInput): MoneySignal[] {
     const signals: MoneySignal[] = [];
 
     // 1. Місяць у мінусі. Лише коли доходи цього місяця вже записані: інакше в мінусі був би кожен місяць до зарплати.
-    if (forecast && forecast.income > 0 && forecast.projected <= -NEGATIVE_MIN) {
+    if (forecast && forecast.income > 0 && forecast.projected <= -threshold(NEGATIVE_MIN)) {
         signals.push({
             key: `negative_month:${monthStart}`,
             kind: 'negative_month',
@@ -217,7 +233,7 @@ export function computeSignals(input: SignalsInput): MoneySignal[] {
     const bigCategories = new Set<number>();
     for (const entry of entries) {
         if (!isVariableExpense(entry) || entry.categoryId === null || entry.day < recentFrom) continue;
-        if (entry.amount < BIG_MIN_AMOUNT) continue;
+        if (entry.amount < threshold(BIG_MIN_AMOUNT)) continue;
         const past = historyEntries
             .filter((e) => e.categoryId === entry.categoryId && isVariableExpense(e))
             .map((e) => e.amount);
@@ -245,7 +261,7 @@ export function computeSignals(input: SignalsInput): MoneySignal[] {
         const current = spentVariable.get(category.id) ?? 0;
         const usual = usualByDay(historyEntries, months, todayNumber, (e) => e.categoryId === category.id && isVariableExpense(e));
         if (usual === null || usual <= 0) continue;
-        if (current < usual * GROWTH_SHARE || current - usual < GROWTH_MIN_DIFF) continue;
+        if (current < usual * GROWTH_SHARE || current - usual < threshold(GROWTH_MIN_DIFF)) continue;
         signals.push({
             key: `category_growth:${category.id}:${monthStart}`,
             kind: 'category_growth',
@@ -257,12 +273,31 @@ export function computeSignals(input: SignalsInput): MoneySignal[] {
         });
     }
 
-    // 5. Добрий знак: загалом витрачаєш помітно менше, ніж зазвичай на цей день.
+    // 5. Наприкінці місяця: до плану накопичення ще бракує внеску.
+    // Якщо місяць і так іде в мінус, радити відкладати ще не варто.
+    const goingNegative = signals.some((s) => s.kind === 'negative_month');
+    if (daysLeft <= SAVINGS_DAYS_LEFT && !goingNegative) {
+        for (const { goal, progress } of input.savings ?? []) {
+            const { thisMonthLeft, perMonth, currency } = progress;
+            if (thisMonthLeft === null || perMonth === null || thisMonthLeft < threshold(SAVINGS_MIN_LEFT, currency)) continue;
+            signals.push({
+                key: `savings_due:${goal.id}:${monthStart}`,
+                kind: 'savings_due',
+                level: 'warn',
+                title: `${goal.title}: відклади ще ${rough(thisMonthLeft, currency)}`,
+                detail: `Щоб устигнути до строку, цього місяця треба ${rough(perMonth, currency)}, а відкладено ${formatMoney(progress.thisMonth, currency)}.`,
+                emoji: goal.badge,
+                weight: thisMonthLeft / perMonth,
+            });
+        }
+    }
+
+    // 6. Добрий знак: загалом витрачаєш помітно менше, ніж зазвичай на цей день.
     if (todayNumber >= DOWN_MIN_DAY) {
         let current = 0;
         for (const entry of entries) if (isVariableExpense(entry)) current += entry.amount;
         const usual = usualByDay(historyEntries, months, todayNumber, isVariableExpense);
-        if (usual !== null && usual > 0 && current <= usual * DOWN_SHARE && usual - current >= DOWN_MIN_DIFF) {
+        if (usual !== null && usual > 0 && current <= usual * DOWN_SHARE && usual - current >= threshold(DOWN_MIN_DIFF)) {
             signals.push({
                 key: `spending_down:${monthStart}`,
                 kind: 'spending_down',
@@ -279,14 +314,14 @@ export function computeSignals(input: SignalsInput): MoneySignal[] {
     return signals.sort((a, b) => levelOrder[a.level] - levelOrder[b.level] || b.weight - a.weight);
 }
 
-/** Підписки, що ще спишуть до кінця місяця, за категоріями, у гривнях за сьогоднішнім курсом. */
+/** Підписки, що ще спишуть до кінця місяця, за категоріями, в основній валюті за сьогоднішнім курсом. */
 async function pendingByCategory(today: string): Promise<Map<number, number>> {
     const result = new Map<number, number>();
     const charges = pendingCharges(await listSubscriptions(today), today, monthBounds(today).end);
     for (const { subscription } of charges) {
         if (subscription.categoryId === null) continue;
         let amount = subscription.amount;
-        if (subscription.currency !== BASE_CURRENCY) {
+        if (subscription.currency !== baseCurrency()) {
             try {
                 amount = Math.round(subscription.amount * (await getRate(subscription.currency, today)).rate);
             } catch {
@@ -299,24 +334,40 @@ async function pendingByCategory(today: string): Promise<Map<number, number>> {
     return result;
 }
 
+/** Активні накопичення з прогресом на сьогодні; внески беремо від початку історії. */
+async function loadSavings(today: string, from: string): Promise<NonNullable<SignalsInput['savings']>> {
+    const [goals, moves] = await Promise.all([listSavingsGoals(), listSavingsMovesBetween(from, today)]);
+    return goals.map((goal) => ({
+        goal,
+        progress: savingsProgress(
+            goal,
+            moves.filter((move) => move.goalId === goal.id),
+            today,
+        ),
+    }));
+}
+
 /**
  * Сигнали з даних у базі. Прогноз можна передати готовий, щоб не рахувати його вдруге;
  * якщо не передано — порахується тут.
  */
 export async function loadMoneySignals(now: Date = new Date(), forecast?: MonthForecast | null): Promise<MoneySignal[]> {
+    await loadBaseCurrency();
     const today = localDateKey(now);
     const { start: monthStart } = monthBounds(today);
     const historyEnd = shiftDayKey(monthStart, -1);
     const startDate = parseDayKey(monthStart);
     const historyStart = localDateKey(new Date(startDate.getFullYear(), startDate.getMonth() - HISTORY_MONTHS, 1));
 
-    const [entries, historyEntries, firstDay, categories, pending, monthForecast] = await Promise.all([
+    const [entries, historyEntries, firstDay, categories, pending, monthForecast, savings] = await Promise.all([
         listEntries(monthStart, today),
         listEntries(historyStart, historyEnd),
         firstEntryDay(),
         listCategories('expense'),
         pendingByCategory(today),
         forecast !== undefined ? Promise.resolve(forecast) : loadMonthForecast(now).catch(() => null),
+        // Без накопичень решта сигналів однаково корисна.
+        loadSavings(today, historyStart).catch(() => []),
     ]);
     return computeSignals({
         today,
@@ -328,5 +379,6 @@ export async function loadMoneySignals(now: Date = new Date(), forecast?: MonthF
         categories,
         forecast: monthForecast,
         pendingByCategory: pending,
+        savings,
     });
 }

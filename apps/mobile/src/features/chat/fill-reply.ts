@@ -1,5 +1,6 @@
 import { type AiSettings, type ChatTurn, type ToolCall, type ToolDefinition, sendChat } from '@fill/ai';
 
+import { getAchievementsContext } from '@/features/achievements/achievement-context';
 import { type CalendarSnapshot, getCalendarSnapshot } from '@/features/calendar/calendar-context';
 import {
     type EventProposal,
@@ -23,6 +24,7 @@ import {
 } from '@/features/memory/memory-tools';
 import { loadStatementReminderSettings } from '@/features/money/import/statement-reminder';
 import { MONEY_TOOLS, applyMoneyCall, getMoneyContext } from '@/features/money/money-tools';
+import { SAVINGS_TOOLS, applySavingsCall, getSavingsContext } from '@/features/money/savings-tools';
 import { recordSubscriptionCharges } from '@/features/money/subscription-charges';
 import { loadSubscriptionReminderSettings } from '@/features/money/subscription-reminder';
 import {
@@ -117,9 +119,11 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
     const [
         snapshot,
         tasks,
-        goals,
+        goalsBase,
+        achievements,
         moneyBase,
         subscriptions,
+        savings,
         morning,
         streakReminder,
         statementReminder,
@@ -130,8 +134,10 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
         getCalendarSnapshot(now),
         getTasksContext(now),
         getGoalsContext(now),
+        getAchievementsContext(now),
         getMoneyContext(now),
         getSubscriptionsContext(now),
+        getSavingsContext(now),
         loadMorningSettings(),
         loadStreakReminderSettings(),
         loadStatementReminderSettings(),
@@ -140,8 +146,11 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
         memorySettings.enabled ? getChatSummariesContext() : Promise.resolve(null),
     ]);
     const memory = facts !== null && pastChats ? `${facts}\n\n${pastChats}` : facts;
-    // Підписки — частина грошей: у промпті вони йдуть одразу після них.
-    const money = moneyBase !== null && subscriptions !== null ? `${moneyBase}\n\n${subscriptions}` : moneyBase;
+    // Досягнення йдуть у промпті одразу після цілей; без них чат працює, як і раніше.
+    const goals = goalsBase !== null && achievements !== null ? `${goalsBase}\n\n${achievements}` : goalsBase;
+    // Підписки й накопичення — частина грошей: у промпті вони йдуть одразу після них.
+    const money =
+        moneyBase === null ? null : [moneyBase, subscriptions, savings].filter((part) => part !== null).join('\n\n');
 
     const tools: ToolDefinition[] = [UPDATE_INITIATIVE_TOOL];
     // Пропонувати зміни календаря Fill може лише тоді, коли доступ до календаря увімкнено.
@@ -151,6 +160,7 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
     if (goals !== null) tools.push(...GOAL_TOOLS);
     if (money !== null) tools.push(...MONEY_TOOLS);
     if (moneyBase !== null && subscriptions !== null) tools.push(...SUBSCRIPTION_TOOLS);
+    if (moneyBase !== null && savings !== null) tools.push(...SAVINGS_TOOLS);
     // Записувати в пам'ять можна, лише коли вона ввімкнена й база доступна.
     const memoryTools = memorySettings.enabled && memory !== null;
     if (memoryTools) tools.push(...MEMORY_TOOLS);
@@ -200,6 +210,11 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
         const subscriptionNote = await applySubscriptionCall(call);
         if (subscriptionNote) {
             notes.push(subscriptionNote);
+            continue;
+        }
+        const savingsNote = await applySavingsCall(call);
+        if (savingsNote) {
+            notes.push(savingsNote);
             continue;
         }
         const goalNote = await applyGoalCall(call);

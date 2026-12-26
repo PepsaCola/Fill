@@ -3,7 +3,7 @@ import { getDatabase } from '@/features/db/database';
 import { shiftDayKey } from '@/features/goals/goal-progress';
 
 import { normalizeDescription } from './import/import-repo';
-import { BASE_CURRENCY, type Currency, isCurrency } from './money-format';
+import { type Currency, isCurrency } from './money-format';
 import {
     MAX_SUBSCRIPTION_TITLE,
     type Subscription,
@@ -18,9 +18,10 @@ import {
 export type RecurringEntry = {
     id: number;
     day: string;
-    /** Сума в копійках гривні. */
+    /** Записана сума і її валюта. */
     amount: number;
-    /** Сума у валюті операції, якщо платили не в гривнях. */
+    currency: Currency;
+    /** Сума у валюті операції, якщо платили в іншій. */
     originalAmount: number | null;
     originalCurrency: string | null;
     note: string;
@@ -61,8 +62,8 @@ const MIN_CHARGES: Record<SubscriptionPeriod, number> = { week: 3, month: 3, yea
 // Скільки днів після очікуваного списання підписка ще вважається живою: виписку могли ще не завантажити.
 const GRACE_DAYS: Record<SubscriptionPeriod, number> = { week: 4, month: 10, year: 20 };
 
-// Наскільки може відрізнятися сума: у гривнях більше, бо валютні списання перераховуються за курсом.
-const BASE_TOLERANCE = 0.05;
+// Наскільки може відрізнятися сума: у валюті картки більше, бо списання в іншій валюті банк перераховує за курсом.
+const CARD_TOLERANCE = 0.05;
 const FOREIGN_TOLERANCE = 0.02;
 
 // Скільки днів витрат переглядаємо: трохи більше за рік, щоб побачити річні підписки.
@@ -108,7 +109,7 @@ function chargeMoney(entry: RecurringEntry): { amount: number; currency: Currenc
     if (entry.originalAmount !== null && entry.originalCurrency && isCurrency(entry.originalCurrency)) {
         return { amount: entry.originalAmount, currency: entry.originalCurrency };
     }
-    return { amount: entry.amount, currency: BASE_CURRENCY };
+    return { amount: entry.amount, currency: entry.currency };
 }
 
 function periodOfGap(gap: number): SubscriptionPeriod | null {
@@ -162,7 +163,7 @@ export function findRecurring(
         group.sort((a, b) => a.day.localeCompare(b.day) || a.id - b.id);
         const latest = group[group.length - 1];
         const { amount, currency } = chargeMoney(latest);
-        const tolerance = currency === BASE_CURRENCY ? BASE_TOLERANCE : FOREIGN_TOLERANCE;
+        const tolerance = currency === latest.currency ? CARD_TOLERANCE : FOREIGN_TOLERANCE;
         // Лише списання тієї самої суми, по одному на день: так підписка не плутається з іншими покупками там само.
         const sameAmount: RecurringEntry[] = [];
         for (const entry of group) {
@@ -201,6 +202,7 @@ type EntryRow = {
     id: number;
     day: string;
     amount: number;
+    currency: string;
     original_amount: number | null;
     original_currency: string | null;
     note: string;
@@ -212,7 +214,7 @@ export async function detectSubscriptions(today: string): Promise<SubscriptionSu
     const db = await getDatabase();
     const [rows, dismissedRows, subscriptions] = await Promise.all([
         db.getAllAsync<EntryRow>(
-            `SELECT id, day, amount, original_amount, original_currency, note, category_id
+            `SELECT id, day, amount, currency, original_amount, original_currency, note, category_id
              FROM money_entries
              WHERE kind = 'expense' AND subscription_id IS NULL AND note IS NOT NULL AND day BETWEEN ? AND ?`,
             shiftDayKey(today, -LOOKBACK_DAYS),
@@ -226,6 +228,7 @@ export async function detectSubscriptions(today: string): Promise<SubscriptionSu
             id: row.id,
             day: row.day,
             amount: row.amount,
+            currency: isCurrency(row.currency) ? row.currency : 'UAH',
             originalAmount: row.original_amount,
             originalCurrency: row.original_currency,
             note: row.note,

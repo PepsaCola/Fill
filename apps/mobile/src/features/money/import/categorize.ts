@@ -5,9 +5,6 @@ import type { MoneyCategory } from '@/features/money/money-repo';
 import { type MoneyRule, normalizeDescription } from './import-repo';
 import type { ImportedRow } from './monobank';
 
-/** Категорія для переказів між людьми й рахунками: створюється під час першого імпорту з переказами. */
-export const TRANSFER_CATEGORY = { title: 'Перекази', emoji: 'handshake' as BadgeKey };
-
 // MCC переказів: з картки на картку, MoneySend, поповнення.
 const TRANSFER_MCC = new Set([4829, 6536, 6537, 6538, 6540]);
 
@@ -28,8 +25,32 @@ const BADGE_BY_MCC = new Map<number, BadgeKey>(
     MCC_BADGES.flatMap(([badge, codes]) => codes.map((code): [number, BadgeKey] => [code, badge])),
 );
 
-export function isTransfer(row: Pick<ImportedRow, 'mcc'>): boolean {
-    return row.mcc !== null && TRANSFER_MCC.has(row.mcc);
+// Назва категорії від банку → значок категорії. Перевіряємо по черзі: «поповнення мобільного» — це зв'язок.
+const BANK_CATEGORY_BADGES: [BadgeKey, RegExp][] = [
+    ['phone', /мобільн|зв.яз|інтернет|телеком|связь|telecom|mobile|internet/],
+    ['cart', /продукт|супермаркет|grocer|supermarket/],
+    ['food', /кафе|ресторан|фаст.?фуд|їжа|\bfood|restaurant|cafe/],
+    ['bus', /транспорт|таксі|такси|автомоб|^авто|азс|паливо|пальне|transport|taxi|fuel/],
+    ['home', /комунал|коммунал|житло|оренд|\brent|utilit|housing/],
+    ['pill', /здоров|аптек|ліки|медиц|health|pharmac|medic/],
+    ['clothes', /одяг|взуття|одежд|обувь|cloth|shoes/],
+    ['party', /розваг|развлеч|кіно|ігри|дозвілля|entertain|\bgames?\b|leisure/],
+    ['gift', /подарун|подарк|квіти|цветы|\bgift|flower/],
+];
+const BANK_TRANSFER = /переказ|перевод|transfer|przelew/;
+
+export function isTransfer(row: Pick<ImportedRow, 'mcc' | 'bankCategory'>): boolean {
+    if (row.mcc !== null) return TRANSFER_MCC.has(row.mcc);
+    return row.bankCategory !== null && BANK_TRANSFER.test(row.bankCategory.toLowerCase());
+}
+
+/** Категорія за підписом банку: спершу твоя з такою самою назвою, потім за змістом. */
+function categoryFromBank(bankCategory: string, kind: EntryKind, categories: MoneyCategory[]): MoneyCategory | undefined {
+    const name = bankCategory.trim().toLowerCase();
+    const sameTitle = categories.find((category) => category.title.trim().toLowerCase() === name);
+    if (sameTitle || kind === 'income') return sameTitle;
+    const badge = BANK_CATEGORY_BADGES.find(([, pattern]) => pattern.test(name))?.[0];
+    return badge ? categories.find((category) => category.emoji === badge) : undefined;
 }
 
 /** Що потрібно, щоб вгадати категорію: правила й активні категорії обох видів. */
@@ -40,21 +61,29 @@ export type CategorizeContext = {
     transfers: Record<EntryKind, number | null>;
 };
 
-/** Як вгадано категорію: за твоїм правилом, за кодом продавця чи це запасна «Інше». */
+/** Як вгадано категорію: за твоїм правилом, за типом магазину (MCC чи категорія банку) чи це запасна «Інше». */
 export type GuessSource = 'rule' | 'transfer' | 'mcc' | 'fallback';
 
 export type Guess = { categoryId: number | null; source: GuessSource };
 
-/** Категорія «Інше»: зі значком коробки, а якщо такої немає — остання в списку. */
+/** Категорія «Інше»; якщо її прибрали — зі значком коробки або остання в списку. */
 export function fallbackCategory(categories: MoneyCategory[]): MoneyCategory | null {
-    return categories.find((category) => category.emoji === 'box') ?? categories[categories.length - 1] ?? null;
+    return (
+        categories.find((category) => category.code === 'other') ??
+        categories.find((category) => category.emoji === 'box') ??
+        categories[categories.length - 1] ??
+        null
+    );
 }
 
 /**
  * Вгадує категорію операції з виписки. Порядок: правило з твоїх виправлень,
- * переказ, код продавця (MCC), «Інше».
+ * переказ, код продавця (MCC), категорія банку, «Інше».
  */
-export function guessCategory(row: Pick<ImportedRow, 'kind' | 'description' | 'mcc'>, context: CategorizeContext): Guess {
+export function guessCategory(
+    row: Pick<ImportedRow, 'kind' | 'description' | 'mcc' | 'bankCategory'>,
+    context: CategorizeContext,
+): Guess {
     const categories = context.categories[row.kind];
     const active = new Set(categories.map((category) => category.id));
 
@@ -72,6 +101,9 @@ export function guessCategory(row: Pick<ImportedRow, 'kind' | 'description' | 'm
         const byBadge = badge ? categories.find((category) => category.emoji === badge) : undefined;
         if (byBadge) return { categoryId: byBadge.id, source: 'mcc' };
     }
+
+    const byBank = row.bankCategory ? categoryFromBank(row.bankCategory, row.kind, categories) : undefined;
+    if (byBank) return { categoryId: byBank.id, source: 'mcc' };
 
     return { categoryId: fallbackCategory(categories)?.id ?? null, source: 'fallback' };
 }

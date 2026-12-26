@@ -19,6 +19,8 @@ const ON_TRACK_SHARE = 0.95;
 export type SavingsStatus = 'reached' | 'no_deadline' | 'overdue' | 'on_track' | 'behind' | 'starting';
 
 export type SavingsProgress = {
+    /** Валюта накопичення: у ній усі суми нижче. */
+    currency: string;
     saved: number;
     target: number;
     /** Скільки ще зібрати; 0, якщо вже зібрано. */
@@ -81,7 +83,7 @@ export function savingsProgress(goal: SavingsGoalWithSaved, moves: SavingsMove[]
     if (goal.deadline !== null && goal.deadline >= today) {
         monthsLeft = monthsBetween(today, goal.deadline) + 1;
         // План на місяць рахуємо від суми на його початок: внески цього місяця план не зменшують.
-        // Округлюємо вгору до цілих гривень: так зручніше відкладати й не забракне копійок.
+        // Округлюємо вгору до цілих: так зручніше відкладати й не забракне копійок.
         const leftAtMonthStart = Math.max(0, goal.target - (saved - thisMonth));
         perMonth = Math.ceil(leftAtMonthStart / monthsLeft / 100) * 100;
         thisMonthLeft = Math.min(left, Math.max(0, perMonth - thisMonth));
@@ -105,6 +107,7 @@ export function savingsProgress(goal: SavingsGoalWithSaved, moves: SavingsMove[]
     else status = perMonth !== null && monthlyPace >= perMonth * ON_TRACK_SHARE ? 'on_track' : 'behind';
 
     return {
+        currency: goal.currency,
         saved,
         target: goal.target,
         left,
@@ -143,7 +146,7 @@ export type SavingsTone = 'good' | 'bad' | 'neutral';
 
 /** Стан накопичення одним рядком для картки й чату, наприклад «У графіку · цього місяця ще 1 500 ₴». */
 export function savingsStatusLine(progress: SavingsProgress, deadline: string | null, today: string): { text: string; tone: SavingsTone } {
-    const money = (amount: number) => formatMoney(Math.round(amount / 100) * 100);
+    const money = (amount: number) => formatMoney(Math.round(amount / 100) * 100, progress.currency);
     switch (progress.status) {
         case 'reached':
             return { text: 'Зібрано повністю', tone: 'good' };

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CategoryPickSheet } from '@/components/money/category-pick-sheet';
+import { StatementMapper } from '@/components/money/statement-mapper';
 import { Badge } from '@/components/ui/badge';
 import { Button3D } from '@/components/ui/button-3d';
 import { Icon } from '@/components/ui/icon';
@@ -10,7 +11,6 @@ import { Depth, Fonts, MaxContentWidth, Radius, Spacing } from '@/constants/them
 import {
     type CategorizeContext,
     type GuessSource,
-    TRANSFER_CATEGORY,
     guessCategory,
     isTransfer,
 } from '@/features/money/import/categorize';
@@ -22,10 +22,15 @@ import {
     normalizeDescription,
     saveRule,
 } from '@/features/money/import/import-repo';
-import { type ImportedRow, parseMonobankCsv } from '@/features/money/import/monobank';
+import { type ImportedRow, parseMonobankCsv, parseMonobankTable } from '@/features/money/import/monobank';
 import { pickStatementFile } from '@/features/money/import/pick-file';
+import { readTable } from '@/features/money/import/read-table';
+import { type LayoutDoubt, type StatementLayout, guessLayout } from '@/features/money/import/statement-columns';
+import { toImportedRows } from '@/features/money/import/statement-currency';
+import { findStatementFormat, saveStatementFormat } from '@/features/money/import/statement-format';
+import { parseStatementRows } from '@/features/money/import/statement-rows';
 import { type EntryKind, formatMoney } from '@/features/money/money-format';
-import { type MoneyCategory, addCategory, listCategories } from '@/features/money/money-repo';
+import { type MoneyCategory, ensureBuiltIn, listCategories } from '@/features/money/money-repo';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDayShort } from '@/lib/day-key';
 import { successHaptic, tapHaptic } from '@/lib/haptics';
@@ -48,16 +53,33 @@ type PreviewRow = ImportedRow & {
     manual: boolean;
 };
 
+/** Таблиця з файлу і те, як Fill її прочитав. */
+type Source = { fileName: string; table: string[][]; layout: StatementLayout };
+
+/** Операції, які не потрапили в перегляд, і чому. */
+type Omitted = {
+    skipped: number;
+    declined: number;
+    unconverted: number;
+};
+
 type Phase =
     | { type: 'idle' }
-    | {
-    type: 'preview';
-    fileName: string;
-    rows: PreviewRow[];
-    skipped: number;
-    categories: Record<EntryKind, MoneyCategory[]>;
-}
+    /** Незнайомий формат: просимо перевірити, що означають колонки. */
+    | ({ type: 'columns'; doubts: LayoutDoubt[] } & Source)
+    | ({
+          type: 'preview';
+          fileName: string;
+          rows: PreviewRow[];
+          categories: Record<EntryKind, MoneyCategory[]>;
+          /** Звідки взято операції; null — виписка monobank, у ній колонки відомі. */
+          source: Source | null;
+      } & Omitted)
     | { type: 'done'; added: number; learned: number };
+
+const NO_ROWS = 'У цьому файлі немає операцій. Вибери період, коли були витрати чи надходження.';
+const NO_RATE =
+    'Не вдалося перевести операції в основну валюту. Перевір інтернет або валюту: Fill знає гривню, долар, євро, злотий і фунт.';
 
 /**
  * Готує все, щоб вгадати категорії: правила, категорії і, якщо у виписці є перекази,
@@ -67,8 +89,7 @@ async function loadContext(rows: ImportedRow[]): Promise<CategorizeContext> {
     const needsTransfer = (kind: EntryKind) => rows.some((row) => row.kind === kind && isTransfer(row));
     const transferId = async (kind: EntryKind) => {
         if (!needsTransfer(kind)) return null;
-        const category = await addCategory(kind, { ...TRANSFER_CATEGORY, monthlyBudget: null });
-        return category.id;
+        return (await ensureBuiltIn(kind, 'transfers', 'handshake')).id;
     };
     const [expenseTransfer, incomeTransfer] = await Promise.all([transferId('expense'), transferId('income')]);
     const [rules, expense, income] = await Promise.all([listRules(), listCategories('expense'), listCategories('income')]);
@@ -186,37 +207,89 @@ export default function MoneyImportScreen() {
     // Операція, для якої відкрито вибір категорії.
     const [editing, setEditing] = useState<string | null>(null);
 
+    /** Відкриває перегляд операцій: позначає вже імпортовані й підбирає категорії. */
+    const openPreview = async (fileName: string, imported: ImportedRow[], omitted: Omitted, source: Source | null) => {
+        const [existing, context] = await Promise.all([
+            findImportedKeys(imported.map((row) => row.fingerprint)),
+            loadContext(imported),
+        ]);
+        const rows = imported.map((row): PreviewRow => {
+            const duplicate = existing.has(row.fingerprint);
+            const guess = guessCategory(row, context);
+            return { ...row, duplicate, selected: !duplicate, ...guess, manual: false };
+        });
+        setPhase({ type: 'preview', fileName, rows, ...omitted, categories: context.categories, source });
+    };
+
+    /** Читає операції за розкладкою колонок і відкриває перегляд. Повертає текст помилки або null. */
+    const openStatement = async (source: Source): Promise<string | null> => {
+        const parsed = parseStatementRows(source.table, source.layout);
+        if (parsed.rows.length === 0) return NO_ROWS;
+        const { rows, unconverted } = await toImportedRows(parsed.rows);
+        if (rows.length === 0) return NO_RATE;
+        await openPreview(source.fileName, rows, { skipped: parsed.skipped, declined: parsed.declined, unconverted }, source);
+        return null;
+    };
+
     const chooseFile = async () => {
         setError(null);
         setIsBusy(true);
         try {
             const file = await pickStatementFile();
             if (!file) return;
-            const parsed = parseMonobankCsv(file.text);
-            if (!parsed.ok) {
-                setError(parsed.error);
+            const read = readTable(file.bytes);
+            if (!read.ok) {
+                setError(read.error);
                 return;
             }
-            if (parsed.rows.length === 0) {
-                setError('У цьому файлі немає операцій. Вибери період, коли були витрати чи надходження.');
+
+            const monoTable = parseMonobankTable(read.rows);
+            if (monoTable.ok) {
+                // CSV monobank читаємо так само, як раніше: інакше старі записи не впізналися б як дублі.
+                const monoCsv = parseMonobankCsv(file.text);
+                const mono = monoCsv.ok ? monoCsv : monoTable;
+                if (mono.rows.length === 0) {
+                    setError(NO_ROWS);
+                    return;
+                }
+                // У виписці monobank суми картки завжди в гривнях.
+                const { rows, unconverted } = await toImportedRows(mono.rows.map((row) => ({ ...row, currency: 'UAH' })));
+                if (rows.length === 0) setError(NO_RATE);
+                else await openPreview(file.name, rows, { skipped: mono.skipped, declined: 0, unconverted }, null);
                 return;
             }
-            const [existing, context] = await Promise.all([
-                findImportedKeys(parsed.rows.map((row) => row.fingerprint)),
-                loadContext(parsed.rows),
-            ]);
-            const rows = parsed.rows.map((row): PreviewRow => {
-                const duplicate = existing.has(row.fingerprint);
-                const guess = guessCategory(row, context);
-                return { ...row, duplicate, selected: !duplicate, ...guess, manual: false };
-            });
-            setPhase({
-                type: 'preview',
-                fileName: file.name,
-                rows,
-                skipped: parsed.skipped,
-                categories: context.categories,
-            });
+
+            const saved = await findStatementFormat(read.rows);
+            if (saved) {
+                const source: Source = { fileName: file.name, table: read.rows, layout: saved };
+                const problem = await openStatement(source);
+                if (problem) {
+                    // Збережені колонки не підійшли: даємо їх виправити.
+                    setPhase({ type: 'columns', doubts: [], ...source });
+                    setError(problem);
+                }
+                return;
+            }
+            const { layout, doubts } = guessLayout(read.rows);
+            setPhase({ type: 'columns', fileName: file.name, table: read.rows, layout, doubts });
+        } catch {
+            setError('Не вдалося прочитати файл.');
+        } finally {
+            setIsBusy(false);
+        }
+    };
+
+    /** Користувач підтвердив колонки: запам'ятовуємо їх для наступних виписок і показуємо операції. */
+    const confirmColumns = async () => {
+        if (phase.type !== 'columns') return;
+        const { fileName, table, layout } = phase;
+        setError(null);
+        setIsBusy(true);
+        try {
+            const problem = await openStatement({ fileName, table, layout });
+            if (problem) setError(problem);
+            // Не вдалося зберегти — не біда: наступного разу Fill просто спитає ще раз.
+            else await saveStatementFormat(table, layout).catch(() => {});
         } catch {
             setError('Не вдалося прочитати файл.');
         } finally {
@@ -281,7 +354,30 @@ export default function MoneyImportScreen() {
 
     const errorText = error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : undefined;
 
+    if (phase.type === 'columns') {
+        return (
+            <View style={[styles.screen, { backgroundColor: theme.background }]}>
+                <Stack.Screen options={SCREEN_OPTIONS} />
+                <StatementMapper
+                    fileName={phase.fileName}
+                    table={phase.table}
+                    layout={phase.layout}
+                    doubts={phase.doubts}
+                    busy={isBusy}
+                    error={error}
+                    onChange={(layout, doubts) => {
+                        setError(null);
+                        setPhase({ ...phase, layout, doubts });
+                    }}
+                    onConfirm={() => void confirmColumns()}
+                    onOtherFile={() => void chooseFile()}
+                />
+            </View>
+        );
+    }
+
     if (phase.type === 'preview') {
+        const { source } = phase;
         const fresh = phase.rows.filter((row) => !row.duplicate);
         const selected = fresh.filter((row) => row.selected);
         const duplicates = phase.rows.length - fresh.length;
@@ -306,10 +402,17 @@ export default function MoneyImportScreen() {
                             <Text style={[styles.text, { color: theme.textSecondary }]}>
                                 Операцій у файлі: {phase.rows.length}. Нових: {fresh.length}
                                 {duplicates > 0 ? `, уже імпортовано раніше: ${duplicates}` : ''}
-                                {phase.skipped > 0 ? `. Не вдалося прочитати рядків: ${phase.skipped}` : ''}.
+                                {phase.skipped > 0 ? `. Не вдалося прочитати рядків: ${phase.skipped}` : ''}
+                                {phase.declined > 0 ? `. Відхилених банком, їх пропущено: ${phase.declined}` : ''}.
                             </Text>
+                            {phase.unconverted > 0 ? (
+                                <Text style={[styles.text, { color: theme.danger }]}>
+                                    Не вдалося перевести в основну валюту, тож їх тут немає: {phase.unconverted}. Перевір
+                                    інтернет або валюту операцій і вибери файл ще раз.
+                                </Text>
+                            ) : undefined}
                             <Text style={[styles.text, { color: theme.textSecondary }]}>
-                                Fill підібрав категорії за типом магазину і твоїми минулими виправленнями. Торкнися
+                                Fill підібрав категорії за типом магазину й твоїми минулими виправленнями. Торкнися
                                 категорії, щоб змінити її: Fill запам'ятає це для наступних виписок. Зніми позначку з
                                 операцій, які не треба додавати.
                             </Text>
@@ -329,6 +432,17 @@ export default function MoneyImportScreen() {
                                             ),
                                         })
                                     }
+                                />
+                            ) : undefined}
+                            {source ? (
+                                <Button3D
+                                    title="Змінити колонки"
+                                    variant="secondary"
+                                    disabled={isBusy}
+                                    onPress={() => {
+                                        setError(null);
+                                        setPhase({ type: 'columns', doubts: [], ...source });
+                                    }}
                                 />
                             ) : undefined}
                         </View>
@@ -396,13 +510,14 @@ export default function MoneyImportScreen() {
                     </View>
                 ) : (
                     <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                        <Text style={[styles.heading, { color: theme.text }]}>Виписка monobank у CSV</Text>
+                        <Text style={[styles.heading, { color: theme.text }]}>Виписка з банку</Text>
                         <Text style={[styles.text, { color: theme.textSecondary }]}>
-                            У застосунку monobank відкрий картку, натисни «Виписка», вибери період і формат CSV. Збережи
-                            файл, а потім вибери його тут.
+                            У застосунку банку завантаж виписку за потрібний період у форматі CSV або Excel (.xlsx).
+                            Збережи файл, а потім вибери його тут.
                         </Text>
                         <Text style={[styles.text, { color: theme.textSecondary }]}>
-                            Перед додаванням Fill покаже всі операції. Те, що вже імпортовано раніше, не додасться вдруге.
+                            Якщо формат незнайомий, Fill попросить перевірити, чи правильно його зрозумів. Перед
+                            додаванням побачиш усі операції. Те, що вже імпортовано раніше, не додасться вдруге.
                         </Text>
                         <View style={styles.privacy}>
                             <Icon name="lock" size={16} color={theme.textSecondary} />

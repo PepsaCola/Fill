@@ -7,11 +7,11 @@ import { BottomSheet, SheetButtons } from '@/components/ui/bottom-sheet';
 import { Button3D } from '@/components/ui/button-3d';
 import { Calendar } from '@/components/ui/calendar';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
-import { CURRENCIES, type Currency, currencySign, parseMoney } from '@/features/money/money-format';
-import type { MoneyCategory } from '@/features/money/money-repo';
+import { builtInName } from '@/features/money/category-codes';
+import { CURRENCIES, type Currency, baseCurrency, currencySign, parseMoney } from '@/features/money/money-format';
+import { type MoneyCategory, findBuiltIn } from '@/features/money/money-repo';
 import {
     MAX_SUBSCRIPTION_TITLE,
-    SUBSCRIPTION_CATEGORY_TITLE,
     SUBSCRIPTION_BADGES,
     SUBSCRIPTION_PERIODS,
     type Subscription,
@@ -50,8 +50,7 @@ export function SubscriptionSheet({ visible, ...props }: Props) {
 
 /** Категорія «Підписки», якщо вона вже є. */
 function subscriptionCategoryId(categories: MoneyCategory[]): number | null {
-    const title = SUBSCRIPTION_CATEGORY_TITLE.toLocaleLowerCase('uk-UA');
-    return categories.find((category) => category.title.toLocaleLowerCase('uk-UA') === title)?.id ?? null;
+    return findBuiltIn(categories, 'subscriptions')?.id ?? null;
 }
 
 function amountText(value: { amount: number } | null): string {
@@ -66,7 +65,7 @@ function SubscriptionBody({ subscription, draft, categories, onSave, onDelete, o
     const [badge, setBadge] = useState<string>(base?.badge ?? SUBSCRIPTION_BADGES[0]);
     const [title, setTitle] = useState(base?.title ?? '');
     const [amount, setAmount] = useState(amountText(base));
-    const [currency, setCurrency] = useState<Currency>(base?.currency ?? 'UAH');
+    const [currency, setCurrency] = useState<Currency>(base?.currency ?? baseCurrency());
     const [period, setPeriod] = useState<SubscriptionPeriod>(base?.period ?? 'month');
     // Показуємо найближче списання; якщо день не міняли, перше списання лишається як було.
     const [day, setDay] = useState(
@@ -91,7 +90,7 @@ function SubscriptionBody({ subscription, draft, categories, onSave, onDelete, o
 
     const category = categories.find((item) => item.id === categoryId) ?? null;
     // Категорію прибрали зі списку чи ще не створили: показуємо, що піде в «Підписки».
-    const categoryLabel = category ? category.title : `${SUBSCRIPTION_CATEGORY_TITLE} (нова)`;
+    const categoryLabel = category ? category.title : `${builtInName('subscriptions')} (нова)`;
     const hasSubscriptionCategory = subscriptionCategoryId(categories) !== null;
 
     if (pickingCategory) {
@@ -103,7 +102,7 @@ function SubscriptionBody({ subscription, draft, categories, onSave, onDelete, o
                 <View style={styles.chips}>
                     {hasSubscriptionCategory ? undefined : (
                         <Chip
-                            label={`${SUBSCRIPTION_CATEGORY_TITLE} (нова)`}
+                            label={`${builtInName('subscriptions')} (нова)`}
                             selected={category === null}
                             onPress={() => setCategoryId(null)}
                         />
@@ -172,7 +171,7 @@ function SubscriptionBody({ subscription, draft, categories, onSave, onDelete, o
                         setError(null);
                     }}
                     placeholder="Назва, наприклад «Spotify»"
-                    // Назви сервісів — бренди: автовиправлення робило б зі «Spotify» «Spotty».
+                    // Назви сервісів — бренди: автовиправлення робило б зі «Spotify» «Спотті».
                     autoCorrect={false}
                     placeholderTextColor={theme.textSecondary}
                     maxLength={MAX_SUBSCRIPTION_TITLE}

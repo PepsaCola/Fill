@@ -7,7 +7,7 @@ import { BottomSheet, SheetButtons } from '@/components/ui/bottom-sheet';
 import { Button3D } from '@/components/ui/button-3d';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
 import { type BadgeKey, EXPENSE_BADGES, INCOME_BADGES, toBadge } from '@/features/badges/badges';
-import { type EntryKind, parseMoney } from '@/features/money/money-format';
+import { type EntryKind, baseCurrency, currencySign, parseMoney } from '@/features/money/money-format';
 import { type CategoryDraft, MAX_CATEGORY_TITLE, type MoneyCategory } from '@/features/money/money-repo';
 import { useTheme } from '@/hooks/use-theme';
 import { warningHaptic } from '@/lib/haptics';
@@ -45,7 +45,7 @@ function CategoryBody({ kind, category, onSave, onArchive, onClose }: Omit<Props
     // Значок — ключ іконки; старий емодзі перекладаємо на найближчу іконку.
     const [emoji, setEmoji] = useState<string>(category ? toBadge(category.emoji) : presets[0]);
     const [name, setName] = useState(category?.title ?? '');
-    // Ліміт на місяць як текст у гривнях; порожньо — без ліміту.
+    // Ліміт на місяць як текст в основній валюті; порожньо — без ліміту.
     const [budgetText, setBudgetText] = useState(
         category?.monthlyBudget ? String(category.monthlyBudget / 100).replace('.', ',') : '',
     );
@@ -104,7 +104,7 @@ function CategoryBody({ kind, category, onSave, onArchive, onClose }: Omit<Props
                             maxLength={12}
                             style={[styles.budgetInput, { color: theme.text }]}
                         />
-                        <Text style={[styles.currency, { color: theme.textSecondary }]}>₴</Text>
+                        <Text style={[styles.currency, { color: theme.textSecondary }]}>{currencySign(baseCurrency())}</Text>
                     </View>
                     <Text style={[settingsText.hint, { color: theme.textSecondary }]}>
                         Fill покаже на «Грошах», скільки з ліміту вже витрачено цього місяця.

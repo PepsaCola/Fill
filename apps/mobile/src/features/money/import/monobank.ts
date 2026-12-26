@@ -5,9 +5,9 @@ import { parseCsv } from './csv';
 /** Одна операція з виписки, готова до перегляду перед імпортом. */
 export type ImportedRow = {
     kind: EntryKind;
-    /** Сума в копійках гривні, завжди додатна; знак — у kind. */
+    /** Сума в копійках основної валюти, завжди додатна; знак — у kind. */
     amount: number;
-    /** Сума й валюта операції, якщо вона була не в гривнях. */
+    /** Сума й валюта операції, якщо вона була не в основній валюті. */
     original: { amount: number; currency: Currency } | null;
     /** День операції, YYYY-MM-DD. */
     day: string;
@@ -17,6 +17,8 @@ export type ImportedRow = {
     description: string;
     /** Код категорії продавця (MCC); null, якщо його немає. */
     mcc: number | null;
+    /** Категорія, яку вказав сам банк; null, якщо її немає. */
+    bankCategory: string | null;
     /**
      * Відбиток операції: за ним повторний імпорт того самого файлу не створить дублів.
      * Банк + час + сума + опис.
@@ -30,6 +32,9 @@ export type ParseResult =
 
 // Порядок колонок у виписці monobank.
 const COL = { date: 0, details: 1, mcc: 2, amount: 3, originalAmount: 4, currency: 5 } as const;
+
+// Скільки перших рядків переглядаємо в пошуках заголовка.
+const HEADER_ROWS = 60;
 
 /** Чи схожий заголовок на виписку monobank: дата, деталі, MCC, сума у валюті картки. */
 export function isMonobankHeader(header: string[]): boolean {
@@ -60,12 +65,21 @@ function parseDate(text: string | undefined): { day: string; at: number } | null
     return { day: `${yyyy}-${mm}-${dd}`, at: date.getTime() };
 }
 
-/** Розбирає CSV-виписку monobank. Операції з нульовою сумою пропускаються. */
+/** Розбирає CSV-виписку monobank. */
 export function parseMonobankCsv(text: string): ParseResult {
-    const [header, ...lines] = parseCsv(text, ',');
-    if (!header || !isMonobankHeader(header)) {
+    return parseMonobankTable(parseCsv(text, ','));
+}
+
+/**
+ * Розбирає виписку monobank, уже прочитану як таблицю: з CSV або Excel.
+ * Над заголовком може бути титул. Операції з нульовою сумою пропускаються.
+ */
+export function parseMonobankTable(table: string[][]): ParseResult {
+    const headerIndex = table.slice(0, HEADER_ROWS).findIndex(isMonobankHeader);
+    if (headerIndex === -1) {
         return { ok: false, error: 'Це не схоже на CSV-виписку monobank.' };
     }
+    const lines = table.slice(headerIndex + 1);
 
     const rows: ImportedRow[] = [];
     let skipped = 0;
@@ -95,6 +109,7 @@ export function parseMonobankCsv(text: string): ParseResult {
             at: date.at,
             description,
             mcc: Number.isFinite(mcc) ? mcc : null,
+            bankCategory: null,
             fingerprint: `mono|${(line[COL.date] ?? '').trim()}|${signed}|${description}`,
         });
     }

@@ -1,10 +1,18 @@
+export type Delimiter = ',' | ';' | '\t' | '|';
+
 /**
  * Розбирає CSV-текст на рядки й клітинки.
  * Підтримує лапки, подвоєні лапки всередині ("" → "), переноси рядків у лапках,
  * кінці рядків LF і CRLF та службову мітку UTF-8 на початку файлу.
  * Порожні рядки пропускаються.
+ * strictQuotes — лапки відкривають клітинку лише на її початку: так непарна лапка
+ * в описі (ТОВ "Назва) не з'їдає решту файлу.
  */
-export function parseCsv(text: string, delimiter: ',' | ';' = detectDelimiter(text)): string[][] {
+export function parseCsv(
+    text: string,
+    delimiter: Delimiter = detectDelimiter(text),
+    strictQuotes = false,
+): string[][] {
     const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
     const rows: string[][] = [];
     let row: string[] = [];
@@ -31,7 +39,7 @@ export function parseCsv(text: string, delimiter: ',' | ';' = detectDelimiter(te
             } else {
                 cell += char;
             }
-        } else if (char === '"') {
+        } else if (char === '"' && (!strictQuotes || cell.trim() === '')) {
             quoted = true;
         } else if (char === delimiter) {
             row.push(cell);
@@ -46,9 +54,42 @@ export function parseCsv(text: string, delimiter: ',' | ';' = detectDelimiter(te
     return rows;
 }
 
-/** Розділювач за першим рядком: крапка з комою (європейські банки) або кома. */
-export function detectDelimiter(text: string): ',' | ';' {
-    const firstLine = text.split('\n', 1)[0] ?? '';
-    const count = (char: string) => firstLine.split(char).length - 1;
-    return count(';') > count(',') ? ';' : ',';
+const DELIMITERS: Delimiter[] = [';', ',', '\t', '|'];
+// Скільки перших рядків дивимося, щоб визначити розділювач.
+const SAMPLE_LINES = 40;
+
+/** Скільки разів символ трапляється в рядку поза лапками. */
+function countOutsideQuotes(line: string, char: string): number {
+    let count = 0;
+    let quoted = false;
+    for (const current of line) {
+        if (current === '"') quoted = !quoted;
+        else if (current === char && !quoted) count += 1;
+    }
+    return count;
+}
+
+/**
+ * Розділювач за першими рядками файлу. Справжній розділювач трапляється в рядках таблиці
+ * однакову кількість разів, а коми в сумах («120,50») чи описах — ні.
+ */
+export function detectDelimiter(text: string): Delimiter {
+    const lines = text.split(/\r?\n/, SAMPLE_LINES).filter((line) => line.trim() !== '');
+    let best: Delimiter = ',';
+    let bestScore = 0;
+    for (const delimiter of DELIMITERS) {
+        // Скільки рядків мають саме таку кількість розділювачів.
+        const linesByCount = new Map<number, number>();
+        for (const line of lines) {
+            const count = countOutsideQuotes(line, delimiter);
+            if (count > 0) linesByCount.set(count, (linesByCount.get(count) ?? 0) + 1);
+        }
+        for (const [count, matched] of linesByCount) {
+            if (count * matched > bestScore) {
+                best = delimiter;
+                bestScore = count * matched;
+            }
+        }
+    }
+    return best;
 }

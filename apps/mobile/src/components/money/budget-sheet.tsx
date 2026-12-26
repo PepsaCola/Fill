@@ -5,7 +5,7 @@ import { settingsText } from '@/components/settings/settings-section';
 import { Badge } from '@/components/ui/badge';
 import { BottomSheet, SheetButtons } from '@/components/ui/bottom-sheet';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
-import { parseMoney } from '@/features/money/money-format';
+import { baseCurrency, currencySign, parseMoney } from '@/features/money/money-format';
 import type { MoneyCategory } from '@/features/money/money-repo';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -87,7 +87,7 @@ function BudgetBody({ categories, onSave, onClose }: Omit<Props, 'visible'>) {
                                 maxLength={12}
                                 style={[styles.input, { color: theme.text }]}
                             />
-                            <Text style={[styles.currency, { color: theme.textSecondary }]}>₴</Text>
+                            <Text style={[styles.currency, { color: theme.textSecondary }]}>{currencySign(baseCurrency())}</Text>
                         </View>
                     </View>
                 ))}

@@ -1,15 +1,18 @@
-import { useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { LevelCard } from '@/components/achievements/level-card';
 import { GoalCard } from '@/components/goals/goal-card';
 import { type GoalDraft, GoalForm } from '@/components/goals/goal-form';
 import { PeriodReport } from '@/components/goals/period-report';
 import { Button3D } from '@/components/ui/button-3d';
 import { Icon } from '@/components/ui/icon';
 import { Depth, Fonts, MaxContentWidth, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
+import type { LevelState } from '@/features/achievements/achievements';
+import { syncAchievements } from '@/features/achievements/achievements-repo';
 import { confirmAction } from '@/features/chat/confirm';
 import { type Streak, formatAmount, formatDays, formatMinutes } from '@/features/goals/goal-progress';
 import {
@@ -36,6 +39,7 @@ import {
 import { refreshStreakReminder } from '@/features/goals/streak-reminder';
 import { syncTaskReminders } from '@/features/tasks/task-reminders';
 import { type Task, completeTask, listOpenTasks } from '@/features/tasks/tasks-repo';
+import { useLiveReload } from '@/hooks/use-live-reload';
 import { useTheme } from '@/hooks/use-theme';
 import { successHaptic } from '@/lib/haptics';
 import { popIn, softFade } from '@/lib/motion';
@@ -92,6 +96,8 @@ export default function GoalsScreen() {
     const [goals, setGoals] = useState<GoalWithProgress[] | null>(null);
     const [streak, setStreak] = useState<Streak>({ current: 0, activeToday: false });
     const [tasksByGoal, setTasksByGoal] = useState<Map<number, Task[]>>(() => new Map());
+    // Рівень досягнень; null — ще рахується або не вдалося порахувати.
+    const [level, setLevel] = useState<LevelState | null>(null);
     // Лічильник оновлень: підсумки перечитують записи, коли він змінюється.
     const [version, setVersion] = useState(0);
     const [isAdding, setIsAdding] = useState(false);
@@ -127,14 +133,14 @@ export default function GoalsScreen() {
             setError('Не вдалося відкрити цілі.');
             setGoals((prev) => prev ?? []);
         }
+        // Рівень рахуємо окремо: якщо не вдасться, цілі все одно працюють.
+        syncAchievements()
+            .then((snapshot) => setLevel(snapshot.level))
+            .catch(() => {});
     }, []);
 
     // Оновлюємо щоразу, коли вкладка відкривається: новий день або тиждень змінює прогрес.
-    useFocusEffect(
-        useCallback(() => {
-            void reload();
-        }, [reload]),
-    );
+    useLiveReload(reload);
 
     // Виконує зміну і перечитує дані. Поки триває зміна, інші дії неактивні.
     const run = async (action: () => Promise<unknown>) => {
@@ -285,6 +291,9 @@ export default function GoalsScreen() {
                         ListHeaderComponent={
                             <View style={styles.listHeader}>
                                 <StreakCard streak={streak} />
+                                {level ? (
+                                    <LevelCard level={level} onPress={() => router.push('/achievements')} />
+                                ) : undefined}
                                 {goals.length > 0 ? (
                                     <PeriodReport
                                         goals={goals}

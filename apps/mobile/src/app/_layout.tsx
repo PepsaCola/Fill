@@ -12,11 +12,13 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState, Platform, useColorScheme } from 'react-native';
 
+import { AchievementHost } from '@/components/achievements/achievement-host';
 import { Colors, Fonts } from '@/constants/theme';
 import { isGoalsNotification, refreshStreakReminder } from '@/features/goals/streak-reminder';
 import { isStatementNotification } from '@/features/money/import/statement-reminder';
 import { isSubscriptionNotification, refreshSubscriptionReminders } from '@/features/money/subscription-reminder';
 import { configureNotifications } from '@/features/proactive/morning-notification';
+import { startAutoSync } from '@/features/sync/auto-sync';
 import {
     handleReminderResponse,
     setupTaskReminders,
@@ -133,6 +135,9 @@ export default function RootLayout() {
         };
     }, [isReady]);
 
+    // Обмін з іншими пристроями, якщо людина його ввімкнула.
+    useEffect(() => startAutoSync(), []);
+
     if (!isReady) return null;
 
     return (
@@ -145,6 +150,8 @@ export default function RootLayout() {
                     headerBackTitleStyle: { fontFamily: Fonts.semibold },
                 }}
             />
+            {/* Поверх усіх екранів: вітає, щойно здобуто нагороду. */}
+            <AchievementHost />
             <StatusBar style="auto" />
         </ThemeProvider>
     );

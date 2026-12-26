@@ -1,4 +1,4 @@
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -40,6 +40,8 @@ import {
 } from '@/features/money/money-repo';
 import { savedBetween } from '@/features/money/savings-repo';
 import { localDateKey } from '@/features/proactive/morning-settings';
+import { useBaseCurrency } from '@/hooks/use-base-currency';
+import { useLiveReload } from '@/hooks/use-live-reload';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDayLong } from '@/lib/day-key';
 import { successHaptic, tapHaptic, warningHaptic } from '@/lib/haptics';
@@ -231,7 +233,7 @@ function EntryRow({ entry, onDelete }: { entry: MoneyEntry; onDelete: (entry: Mo
                             ? formatMoney(entry.original.amount, entry.original.currency)
                             : formatMoney(entry.amount, entry.currency)}
                     </Text>
-                    {/* Запис в іншій валюті: під ним — скільки це в гривнях за курсом дня запису. */}
+                    {/* Запис в іншій валюті: під ним — скільки це в основній валюті за курсом дня запису. */}
                     {entry.original ? (
                         <Text style={[styles.entryConverted, { color: theme.textSecondary }]}>
                             ≈ {formatMoney(entry.amount, entry.currency)}
@@ -243,7 +245,21 @@ function EntryRow({ entry, onDelete }: { entry: MoneyEntry; onDelete: (entry: Mo
     );
 }
 
+/** Вкладка «Гроші». Коли змінюють основну валюту, відкривається наново: усі суми на ній інші. */
 export default function MoneyScreen() {
+    const theme = useTheme();
+    const currency = useBaseCurrency();
+    if (currency === null) {
+        return (
+            <View style={[styles.center, { backgroundColor: theme.background }]}>
+                <ActivityIndicator color={theme.accent} />
+            </View>
+        );
+    }
+    return <MoneyTab key={currency} />;
+}
+
+function MoneyTab() {
     const theme = useTheme();
     const { width } = useWindowDimensions();
     const wide = width >= WideBreakpoint;
@@ -326,11 +342,7 @@ export default function MoneyScreen() {
     }, [range.start, range.end, previousRange.start, previousRange.end, isCurrentMonth]);
 
     // Перечитуємо, коли вкладка відкривається і коли змінюється період.
-    useFocusEffect(
-        useCallback(() => {
-            void reload();
-        }, [reload]),
-    );
+    useLiveReload(reload);
 
     const run = async (action: () => Promise<unknown>) => {
         setIsBusy(true);

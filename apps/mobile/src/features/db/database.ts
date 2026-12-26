@@ -2,12 +2,44 @@ import * as SQLite from 'expo-sqlite';
 import { Platform } from 'react-native';
 
 import { DEFAULT_CATEGORY_BADGE, DEFAULT_GOAL_BADGE, toBadge } from '@/features/badges/badges';
+import { DEFAULT_CATEGORIES, LATER_CATEGORIES } from '@/features/money/category-codes';
 
-// Локальна база Fill. Усі дані лишаються на пристрої.
+import { createSyncExchange, createSyncTracking, createSyncTriggers, dropSyncTriggers } from './sync-tracking';
+
+// Локальна база Fill: застосунок завжди працює з нею, навіть без інтернету.
+// Якщо людина ввімкнула синхронізацію, копія частини даних є і в її акаунті.
 const DATABASE_NAME = 'fill.db';
-const SCHEMA_VERSION = 14;
+const SCHEMA_VERSION = 19;
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
+
+/**
+ * Вбудованим категоріям дає коди, а їхні назви прибирає з бази: тепер вони в category-codes.ts.
+ * Перейменовані лишаються зі своєю назвою. Облік змін на цей час вимкнено: кожен пристрій робить те саме,
+ * а якби це рахувалося за свіжу правку, вона затерла б перейменування, зроблене на іншому пристрої.
+ */
+async function addCategoryCodes(db: SQLite.SQLiteDatabase): Promise<void> {
+    await dropSyncTriggers(db, 'money_categories');
+    for (const [index, [kind, oldTitle, , code]] of DEFAULT_CATEGORIES.entries()) {
+        await db.runAsync(
+            `UPDATE money_categories SET code = ?, title = CASE WHEN title = ? THEN '' ELSE title END
+             WHERE id = ? AND kind = ?`,
+            code,
+            oldTitle,
+            index + 1,
+            kind,
+        );
+    }
+    for (const [kind, oldTitle, code] of LATER_CATEGORIES) {
+        await db.runAsync(
+            "UPDATE money_categories SET code = ?, title = '' WHERE code IS NULL AND kind = ? AND title = ?",
+            code,
+            kind,
+            oldTitle,
+        );
+    }
+    await createSyncTriggers(db, 'money_categories');
+}
 
 async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
     // Налаштування з'єднання задаємо поза транзакцією міграції.
@@ -98,23 +130,7 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
             `);
             // Початкові категорії: їх можна буде змінити або додати свої.
             const now = Date.now();
-            const defaults: [string, string, string][] = [
-                ['expense', 'Продукти', 'cart'],
-                ['expense', 'Кафе', 'food'],
-                ['expense', 'Транспорт', 'bus'],
-                ['expense', 'Житло', 'home'],
-                ['expense', "Зв'язок", 'phone'],
-                ['expense', "Здоров'я", 'pill'],
-                ['expense', 'Одяг', 'clothes'],
-                ['expense', 'Розваги', 'party'],
-                ['expense', 'Подарунки', 'gift'],
-                ['expense', 'Інше', 'box'],
-                ['income', 'Зарплата', 'work'],
-                ['income', 'Підробіток', 'laptop'],
-                ['income', 'Подарунки', 'gift'],
-                ['income', 'Інше', 'box'],
-            ];
-            for (const [index, [kind, title, emoji]] of defaults.entries()) {
+            for (const [index, [kind, title, emoji]] of DEFAULT_CATEGORIES.entries()) {
                 await db.runAsync(
                     'INSERT INTO money_categories (kind, title, emoji, sort_order, created_at) VALUES (?, ?, ?, ?, ?)',
                     kind,
@@ -298,13 +314,92 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
                 CREATE INDEX savings_moves_day ON savings_moves (day);
             `);
         }
+        if (version < 15) {
+            // Досягнення: отримані нагороди. Рядок не зникає, навіть якщо лічильник потім зменшився.
+            // key — нагорода, step — її ступінь (з 1); seen_at — коли показано користувачу (NULL — ще ні).
+            // done_count у задачі — скільки разів виконано повторювану: вона не закривається, а йде на наступний раз.
+            await db.execAsync(`
+                CREATE TABLE achievements (
+                                              key TEXT NOT NULL,
+                                              step INTEGER NOT NULL,
+                                              earned_at INTEGER NOT NULL,
+                                              seen_at INTEGER,
+                                              PRIMARY KEY (key, step)
+                );
+                ALTER TABLE tasks ADD COLUMN done_count INTEGER NOT NULL DEFAULT 0;
+            `);
+            // Минулі виконання повторюваних задач відомі лише з записів цілей.
+            await db.runAsync(
+                `UPDATE tasks
+                 SET done_count = (SELECT COUNT(*) FROM goal_logs WHERE goal_logs.task_id = tasks.id)
+                 WHERE repeat IS NOT NULL AND completed_at IS NULL`,
+            );
+        }
+        if (version < 18) {
+            // Раніше за кроки 16 і 17: облік змін, який вони створюють, уже враховує цю колонку.
+            await db.execAsync('ALTER TABLE money_categories ADD COLUMN code TEXT;');
+        }
+        if (version < 19) {
+            // Основна валюта на вибір. Теж раніше за кроки 16 і 17.
+            // app_settings — налаштування, спільні для всіх пристроїв людини.
+            // exchange_rates — курси НБУ до гривні за днями; вони відкриті, тож не синхронізуються.
+            // Ліміт і накопичення тепер пам'ятають свою валюту: досі вони були в гривнях.
+            await db.execAsync(`
+                CREATE TABLE app_settings (
+                                              key TEXT PRIMARY KEY,
+                                              value TEXT NOT NULL
+                );
+                CREATE TABLE exchange_rates (
+                                                currency TEXT NOT NULL,
+                                                day TEXT NOT NULL,
+                                                rate REAL NOT NULL,
+                                                PRIMARY KEY (currency, day)
+                );
+                ALTER TABLE money_categories ADD COLUMN budget_currency TEXT NOT NULL DEFAULT 'UAH';
+                ALTER TABLE savings_goals ADD COLUMN currency TEXT NOT NULL DEFAULT 'UAH';
+            `);
+        }
+        if (version < 16) {
+            // Облік змін для синхронізації: спільні номери записів, час зміни й позначки видалення.
+            await createSyncTracking(db, DEFAULT_CATEGORIES);
+        }
+        if (version < 17) {
+            // Обмін із сервером: отримані зміни, стан обміну й тригери, що відрізняють правки людини від автоматичних.
+            await createSyncExchange(db);
+        }
+        if (version < 18) {
+            await addCategoryCodes(db);
+        }
+        if (version < 19) {
+            // Облік змін має знати про нові колонки й таблицю.
+            for (const table of ['money_categories', 'savings_goals', 'app_settings']) {
+                await dropSyncTriggers(db, table);
+                await createSyncTriggers(db, table);
+            }
+        }
         await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     });
 }
 
+/**
+ * Транзакції йдуть по черзі: дві одночасно база не приймає, а синхронізація працює у фоні,
+ * поки людина імпортує виписку чи пише в чат. Одну транзакцію всередині іншої не починай: вона чекатиме вічно.
+ */
+function queueTransactions(db: SQLite.SQLiteDatabase): void {
+    const start = db.withTransactionAsync.bind(db);
+    let last: Promise<void> = Promise.resolve();
+    db.withTransactionAsync = (task) => {
+        const run = last.then(() => start(task));
+        last = run.catch(() => {});
+        return run;
+    };
+}
+
 async function openDatabase(): Promise<SQLite.SQLiteDatabase> {
-    const db = await SQLite.openDatabaseAsync(DATABASE_NAME);
+    // enableChangeListener: база повідомляє про змінені таблиці, і Fill одразу помічає нові досягнення.
+    const db = await SQLite.openDatabaseAsync(DATABASE_NAME, { enableChangeListener: true });
     await migrate(db);
+    queueTransactions(db);
     return db;
 }
 

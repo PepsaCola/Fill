@@ -2,8 +2,9 @@ import { getDatabase } from '@/features/db/database';
 import { shiftDayKey } from '@/features/goals/goal-progress';
 import { localDateKey } from '@/features/proactive/morning-settings';
 
+import { loadBaseCurrency } from './base-currency';
 import { getRate } from './exchange-rates';
-import { BASE_CURRENCY, convertToBase } from './money-format';
+import { baseCurrency, convertToBase } from './money-format';
 import { type Subscription, listSubscriptions, nextChargeDay } from './subscriptions';
 
 // Скільки пропущених списань однієї підписки дописати за раз (якщо застосунок довго не відкривали).
@@ -16,7 +17,7 @@ let running: Promise<number> | null = null;
 
 /**
  * Запис, який користувач уже зробив сам для цього списання: витрата ±3 дні,
- * сума майже та сама (до 2 % у валюті підписки або до 5 % у гривнях),
+ * сума майже та сама (до 2 % у валюті підписки або до 5 % в основній),
  * а категорія та сама чи в примітці є назва підписки.
  */
 async function findExistingEntry(subscription: Subscription, day: string, baseAmount: number): Promise<number | null> {
@@ -26,7 +27,7 @@ async function findExistingEntry(subscription: Subscription, day: string, baseAm
          WHERE kind = 'expense' AND subscription_id IS NULL
            AND day BETWEEN ? AND ?
            AND ((original_currency = ? AND ABS(original_amount - ?) <= ? * 0.02 + 1)
-                OR ABS(amount - ?) <= ? * 0.05)
+                OR (currency = ? AND ABS(amount - ?) <= ? * 0.05))
            AND (category_id IS ? OR instr(lower(COALESCE(note, '')), lower(?)) > 0)
          ORDER BY ABS(julianday(day) - julianday(?))
          LIMIT 1`,
@@ -35,6 +36,7 @@ async function findExistingEntry(subscription: Subscription, day: string, baseAm
         subscription.currency,
         subscription.amount,
         subscription.amount,
+        baseCurrency(),
         baseAmount,
         baseAmount,
         subscription.categoryId,
@@ -46,7 +48,7 @@ async function findExistingEntry(subscription: Subscription, day: string, baseAm
 
 /** Записує одне списання: прив'язує наявний запис або додає новий. */
 async function recordCharge(subscription: Subscription, day: string): Promise<boolean> {
-    const isBase = subscription.currency === BASE_CURRENCY;
+    const isBase = subscription.currency === baseCurrency();
     // Курс на день списання; без курсу спробуємо пізніше.
     const rate = isBase ? 1 : (await getRate(subscription.currency, day)).rate;
     const baseAmount = isBase ? subscription.amount : convertToBase(subscription.amount, rate);
@@ -59,8 +61,9 @@ async function recordCharge(subscription: Subscription, day: string): Promise<bo
     await db.runAsync(
         `INSERT INTO money_entries
              (kind, amount, currency, original_amount, original_currency, category_id, note, day, created_at, subscription_id)
-         VALUES ('expense', ?, 'UAH', ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES ('expense', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         baseAmount,
+        baseCurrency(),
         isBase ? null : subscription.amount,
         isBase ? null : subscription.currency,
         subscription.categoryId,
@@ -73,6 +76,7 @@ async function recordCharge(subscription: Subscription, day: string): Promise<bo
 }
 
 async function recordAll(today: string): Promise<number> {
+    await loadBaseCurrency();
     const db = await getDatabase();
     let added = 0;
     for (const subscription of await listSubscriptions(today)) {
