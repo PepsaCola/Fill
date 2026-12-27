@@ -72,7 +72,7 @@ export async function syncStatementReminder(): Promise<StatementReminderResult> 
         identifier: NOTIFICATION_ID,
         content: {
             title: 'Час завантажити виписку',
-            body: 'Новий місяць: імпортуй виписку з банку за минулий, щоб у «Грошах» були всі витрати. Якщо банків кілька — з кожного.',
+            body: 'Новий місяць: імпортуй виписку з банку за минулий, щоб у «Фінансах» були всі витрати. Якщо банків кілька — з кожного.',
             sound: true,
             data: { screen: STATEMENT_NOTIFICATION_SCREEN },
         },

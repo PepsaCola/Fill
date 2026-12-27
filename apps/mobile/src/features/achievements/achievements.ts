@@ -52,7 +52,7 @@ export const GROUP_LABELS: Record<AchievementGroup, string> = {
     streaks: 'Серії',
     goals: 'Цілі',
     tasks: 'Задачі',
-    money: 'Гроші',
+    money: 'Фінанси',
 };
 
 function single(tier: AchievementTier, threshold: number): AchievementStep[] {
@@ -140,8 +140,8 @@ const ACHIEVEMENTS = {
     },
     money_week: {
         group: 'money',
-        title: 'Гроші під наглядом',
-        describe: (n) => `Записуй витрати чи доходи ${days(n)} поспіль: на вкладці «Гроші» або в чаті`,
+        title: 'Фінанси під наглядом',
+        describe: (n) => `Записуй витрати чи доходи ${days(n)} поспіль: на вкладці «Фінанси» або в чаті`,
         stat: 'moneyStreak',
         steps: single('silver', 7),
     },

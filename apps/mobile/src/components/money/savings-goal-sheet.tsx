@@ -166,7 +166,7 @@ function SavingsGoalBody({ goal, onSave, onArchive, onDelete, onClose }: Omit<Pr
                     <>
                         <Button3D title="Прибрати в архів" variant="secondary" onPress={() => onArchive(goal)} />
                         <Text style={[settingsText.hint, { color: theme.textSecondary }]}>
-                            Архів прибирає накопичення зі списку, а внески лишаються в історії грошей.
+                            Архів прибирає накопичення зі списку, а внески лишаються у «Фінансах».
                         </Text>
                         <Button3D
                             title={confirmDelete ? 'Точно видалити? Натисни ще раз' : 'Видалити разом із внесками'}

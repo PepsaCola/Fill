@@ -245,7 +245,7 @@ function EntryRow({ entry, onDelete }: { entry: MoneyEntry; onDelete: (entry: Mo
     );
 }
 
-/** Вкладка «Гроші». Коли змінюють основну валюту, відкривається наново: усі суми на ній інші. */
+/** The «Фінанси» tab. Opens anew when the base currency changes: all amounts on it are different then. */
 export default function MoneyScreen() {
     const theme = useTheme();
     const currency = useBaseCurrency();
@@ -406,7 +406,7 @@ function MoneyTab() {
             edges={wide ? ['top', 'bottom'] : ['top']}>
             <View style={styles.content}>
                 <View style={styles.header}>
-                    <Text style={[styles.title, { color: theme.text }]}>Гроші</Text>
+                    <Text style={[styles.title, { color: theme.text }]}>Фінанси</Text>
                     <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
                         Витрати й доходи, щоб бачити, куди йдуть гроші
                     </Text>

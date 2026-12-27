@@ -102,7 +102,7 @@ export default function TabsLayout() {
                 <TabButton icon="goals" activeIcon="goalsActive" label="Цілі" wide={wide} />
             </TabTrigger>
             <TabTrigger name="money" href="/money" asChild>
-                <TabButton icon="money" activeIcon="moneyActive" label="Гроші" wide={wide} />
+                <TabButton icon="money" activeIcon="moneyActive" label="Фінанси" wide={wide} />
             </TabTrigger>
         </>
     );
@@ -212,4 +212,4 @@ const styles = StyleSheet.create({
     spacer: {
         flex: 1,
     },
-});
+});

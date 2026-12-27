@@ -3,7 +3,7 @@ import { type AiSettings, sendChat } from '@fill/ai';
 import { getCalendarContext } from '@/features/calendar/calendar-context';
 import { buildSystemPrompt } from '@/features/chat/fill-prompt';
 import { getGoalsContext } from '@/features/goals/goal-tools';
-import { getMoneyAlert } from '@/features/money/money-tools';
+import { getFinanceAlert } from '@/features/money/finance-access';
 import { getTasksContext } from '@/features/tasks/task-tools';
 
 import { type MorningSettings, localDateKey } from './morning-settings';
@@ -36,7 +36,7 @@ export async function getMorningDigest(settings: AiSettings, now: Date): Promise
         getTasksContext(now),
         getGoalsContext(now),
         // Про гроші — лише коли є щось важливе; помилка тут огляд не зупиняє.
-        getMoneyAlert(now).catch(() => null),
+        getFinanceAlert(now).catch(() => null),
     ]);
     const reply = await sendChat(settings, {
         system: buildSystemPrompt({ now, calendar, tasks, goals, money: moneyAlert }),

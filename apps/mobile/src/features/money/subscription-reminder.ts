@@ -41,7 +41,7 @@ export const DEFAULT_SUBSCRIPTION_REMINDER: SubscriptionReminderSettings = {
     minute: 0,
 };
 
-/** Позначка в сповіщенні: за нею натискання відкриває «Гроші» → «Підписки». */
+/** A mark in the notification: a tap on it opens «Фінанси» → «Підписки». */
 export const SUBSCRIPTIONS_NOTIFICATION_SCREEN = 'subscriptions';
 
 function isReminderLead(value: unknown): value is ReminderLead {

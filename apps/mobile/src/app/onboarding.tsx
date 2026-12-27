@@ -6,13 +6,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { isAiConfigured } from '@fill/ai';
 
-import { Chip } from '@/components/settings/settings-section';
+import { Chip, ToggleRow } from '@/components/settings/settings-section';
 import { Button3D } from '@/components/ui/button-3d';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
 import { setFirstBaseCurrency, suggestBaseCurrency } from '@/features/money/base-currency';
 import { CURRENCIES, CURRENCY_NAMES, type Currency, currencySign } from '@/features/money/money-format';
 import { markOnboardingDone } from '@/features/onboarding/onboarding-storage';
+import { updateAccess } from '@/features/settings/access-storage';
 import { loadAiSettings } from '@/features/settings/ai-settings-storage';
 import { useTheme } from '@/hooks/use-theme';
 import { tapHaptic } from '@/lib/haptics';
@@ -25,6 +26,8 @@ type Slide = {
     examples?: string[];
     /** Під текстом — вибір основної валюти. */
     picksCurrency?: boolean;
+    /** Above the text, to be seen on small screens: whether the chat may see finances. */
+    asksFinanceAccess?: boolean;
 };
 
 const SLIDES: Slide[] = [
@@ -42,13 +45,19 @@ const SLIDES: Slide[] = [
     {
         icon: 'lock',
         title: 'Усе під твоїм контролем',
-        text: 'Ключ ШІ зберігається лише на цьому пристрої. До календаря та інших даних я отримую доступ, тільки коли ти дозволиш. Будь-яку мою ініціативу можна вимкнути, навіть просто попросивши в чаті.',
+        text: 'Ключ ШІ зберігається лише на цьому пристрої. Разом із повідомленнями ШІ бачить твої задачі й цілі, а календар і фінанси — тільки коли ти дозволиш. Будь-яку мою ініціативу можна вимкнути, навіть просто попросивши в чаті.',
     },
     {
         icon: 'money',
         title: 'У якій валюті рахуємо?',
         text: 'У ній я показуватиму підсумки, ліміти й прогноз. Витрати можна записувати і в іншій, а змінити вибір — будь-коли в налаштуваннях.',
         picksCurrency: true,
+    },
+    {
+        icon: 'shield',
+        title: 'Показувати фінанси ШІ?',
+        text: 'Якщо ввімкнути, я записуватиму витрати з чату, а підсумки й останні записи надсилатимуться обраному ШІ. Змінити вибір можна будь-коли в налаштуваннях.',
+        asksFinanceAccess: true,
     },
     {
         icon: 'ai',
@@ -66,6 +75,7 @@ export default function OnboardingScreen() {
     const [aiReady, setAiReady] = useState(false);
     // Спершу — здогад за регіоном пристрою; null, доки базу не прочитано.
     const [currency, setCurrency] = useState<Currency | null>(null);
+    const [financeInChat, setFinanceInChat] = useState(false);
     const [isLeaving, setIsLeaving] = useState(false);
 
     // Якщо ШІ вже налаштовано, на останній картці просто переходимо в чат.
@@ -95,6 +105,8 @@ export default function OnboardingScreen() {
         setIsLeaving(true);
         // Не вдалося зберегти валюту — знайомство не затримуємо: її можна вибрати в налаштуваннях.
         if (currency) await setFirstBaseCurrency(currency).catch(() => {});
+        // If this is not saved, the chat does not see finances: the safe side.
+        await updateAccess({ finance: financeInChat }).catch(() => {});
         await markOnboardingDone().catch(() => {});
         router.replace('/');
         if (openSettings) router.push('/settings');
@@ -129,7 +141,7 @@ export default function OnboardingScreen() {
                             hitSlop={12}
                             onPress={() => {
                                 tapHaptic();
-                                // Валюту показуємо завжди: від неї залежать усі суми.
+                                // Two questions are always shown: about the currency and about access to finances.
                                 setStep(CURRENCY_STEP);
                             }}>
                             <Text style={[styles.skip, { color: theme.textSecondary }]}>Пропустити</Text>
@@ -146,6 +158,11 @@ export default function OnboardingScreen() {
                             <Icon name={slide.icon} size={56} weight="medium" color={theme.accent} />
                         </View>
                         <Text style={[styles.title, { color: theme.text }]}>{slide.title}</Text>
+                        {slide.asksFinanceAccess ? (
+                            <View style={[styles.access, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                                <ToggleRow title="Фінанси у чаті" value={financeInChat} onChange={setFinanceInChat} />
+                            </View>
+                        ) : undefined}
                         <Text style={[styles.text, { color: theme.textSecondary }]}>{slide.text}</Text>
                         {slide.examples ? (
                             <View style={styles.examples}>
@@ -290,6 +307,12 @@ const styles = StyleSheet.create({
         gap: Spacing.two,
         marginTop: Spacing.two,
     },
+    access: {
+        alignSelf: 'stretch',
+        padding: Spacing.three,
+        borderWidth: 1.5,
+        borderRadius: Radius.lg,
+    },
     buttons: {
         gap: Spacing.two,
     },
@@ -297,4 +320,4 @@ const styles = StyleSheet.create({
         alignSelf: 'center',
         paddingVertical: Spacing.two,
     },
-});
+});

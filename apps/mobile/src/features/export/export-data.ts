@@ -194,7 +194,7 @@ function mainSheets(tables: Tables): Sheet[] {
             ]),
         },
         {
-            name: 'Гроші',
+            name: 'Фінанси',
             columns: [
                 { title: 'День', width: 12 },
                 { title: 'Тип', width: 10 },

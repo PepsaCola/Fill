@@ -1,0 +1,43 @@
+# Checks every push: types and all tests. If something fails, GitHub sends an email to the person who pushed.
+name: Tests
+
+on:
+    push:
+    # The "Run workflow" button on GitHub.
+    workflow_dispatch:
+
+# The tests do not need any keys, so they can only read the code. Do not add secrets here: the repository is public.
+permissions:
+    contents: read
+
+# A newer push makes the check of the previous one unnecessary.
+concurrency:
+    group: tests-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    tests:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            # Actions are fixed by commit, because a tag can be moved to other code.
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: 24
+                  cache: npm
+
+            # Exactly the versions from package-lock.json, and packages cannot run their own scripts.
+            - name: Install packages
+              run: npm ci --ignore-scripts --no-audit --no-fund
+
+            - name: Check types
+              run: npx --no-install tsc --noEmit -p apps/mobile
+
+            # Runs even if the types are wrong, to show all problems at once.
+            - name: Run tests
+              if: ${{ !cancelled() }}
+              run: npm test

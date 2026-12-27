@@ -97,7 +97,7 @@ export const UPDATE_SAVINGS_TOOL: ToolDefinition = {
 export const ARCHIVE_SAVINGS_TOOL: ToolDefinition = {
     name: 'archive_savings_goal',
     description:
-        'Прибирає накопичення зі списку в архів, наприклад коли користувач більше на це не збирає. Внески лишаються, повернути можна на вкладці «Гроші». Відкладені гроші архів не повертає у вільний залишок: якщо користувач хоче їх повернути, спершу забери їх.',
+        'Прибирає накопичення зі списку в архів, наприклад коли користувач більше на це не збирає. Внески лишаються, повернути можна на вкладці «Фінанси». Відкладені гроші архів не повертає у вільний залишок: якщо користувач хоче їх повернути, спершу забери їх.',
     parameters: {
         type: 'object',
         properties: {
@@ -319,7 +319,7 @@ export async function applySavingsCall(call: ToolCall): Promise<string | null> {
 
         await archiveSavingsGoal(goal.id);
         const kept = goal.saved > 0 ? ` У ньому лишилося ${formatMoney(goal.saved, goal.currency)}.` : '';
-        return `Накопичення «${goal.title}» прибрано в архів.${kept} Повернути його можна на вкладці «Гроші».`;
+        return `Накопичення «${goal.title}» прибрано в архів.${kept} Повернути його можна на вкладці «Фінанси».`;
     } catch {
         return 'Не вдалося змінити накопичення.';
     }

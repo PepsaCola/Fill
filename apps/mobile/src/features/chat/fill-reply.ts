@@ -22,16 +22,10 @@ import {
     getMemoryContext,
     rememberClaimWarning,
 } from '@/features/memory/memory-tools';
+import { applyFinanceCall, getFinanceForChat } from '@/features/money/finance-access';
 import { loadStatementReminderSettings } from '@/features/money/import/statement-reminder';
-import { MONEY_TOOLS, applyMoneyCall, getMoneyContext } from '@/features/money/money-tools';
-import { SAVINGS_TOOLS, applySavingsCall, getSavingsContext } from '@/features/money/savings-tools';
 import { recordSubscriptionCharges } from '@/features/money/subscription-charges';
 import { loadSubscriptionReminderSettings } from '@/features/money/subscription-reminder';
-import {
-    SUBSCRIPTION_TOOLS,
-    applySubscriptionCall,
-    getSubscriptionsContext,
-} from '@/features/money/subscription-tools';
 import {
     UPDATE_INITIATIVE_TOOL,
     applyInitiativeCall,
@@ -122,9 +116,7 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
         tasks,
         goalsBase,
         achievements,
-        moneyBase,
-        subscriptions,
-        savings,
+        finance,
         morning,
         streakReminder,
         statementReminder,
@@ -136,9 +128,7 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
         getTasksContext(now),
         getGoalsContext(now),
         getAchievementsContext(now),
-        getMoneyContext(now),
-        getSubscriptionsContext(now),
-        getSavingsContext(now),
+        getFinanceForChat(now),
         loadMorningSettings(),
         loadStreakReminderSettings(),
         loadStatementReminderSettings(),
@@ -149,9 +139,6 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
     const memory = facts !== null && pastChats ? `${facts}\n\n${pastChats}` : facts;
     // Досягнення йдуть у промпті одразу після цілей; без них чат працює, як і раніше.
     const goals = goalsBase !== null && achievements !== null ? `${goalsBase}\n\n${achievements}` : goalsBase;
-    // Підписки й накопичення — частина грошей: у промпті вони йдуть одразу після них.
-    const money =
-        moneyBase === null ? null : [moneyBase, subscriptions, savings].filter((part) => part !== null).join('\n\n');
 
     // Нову подію можна запропонувати завжди: вона піде в календар Fill, а наявних подій для цього не видно.
     const tools: ToolDefinition[] = [UPDATE_INITIATIVE_TOOL, PROPOSE_EVENT_TOOL];
@@ -160,9 +147,7 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
     // Інструменти задач лише тоді, коли база доступна.
     if (tasks !== null) tools.push(...TASK_TOOLS);
     if (goals !== null) tools.push(...GOAL_TOOLS);
-    if (money !== null) tools.push(...MONEY_TOOLS);
-    if (moneyBase !== null && subscriptions !== null) tools.push(...SUBSCRIPTION_TOOLS);
-    if (moneyBase !== null && savings !== null) tools.push(...SAVINGS_TOOLS);
+    tools.push(...finance.tools);
     // Записувати в пам'ять можна, лише коли вона ввімкнена й база доступна.
     const memoryTools = memorySettings.enabled && memory !== null;
     if (memoryTools) tools.push(...MEMORY_TOOLS);
@@ -173,7 +158,7 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
             calendar: snapshot ? snapshot.text : null,
             tasks,
             goals,
-            money,
+            money: finance.text,
             initiatives: describeInitiatives(morning, streakReminder, statementReminder, subscriptionReminder),
             memory,
         }),
@@ -204,19 +189,9 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
             proposals.push(calendarResult);
             continue;
         }
-        const moneyNote = await applyMoneyCall(call);
-        if (moneyNote) {
-            notes.push(moneyNote);
-            continue;
-        }
-        const subscriptionNote = await applySubscriptionCall(call);
-        if (subscriptionNote) {
-            notes.push(subscriptionNote);
-            continue;
-        }
-        const savingsNote = await applySavingsCall(call);
-        if (savingsNote) {
-            notes.push(savingsNote);
+        const financeNote = await applyFinanceCall(call);
+        if (financeNote) {
+            notes.push(financeNote);
             continue;
         }
         const goalNote = await applyGoalCall(call);

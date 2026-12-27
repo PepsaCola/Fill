@@ -74,7 +74,7 @@ async function onReminderResponse(response: Notifications.NotificationResponse):
         router.navigate('/money-import');
         return;
     }
-    // Нагадування про списання відкриває «Гроші» → «Підписки».
+    // A payment reminder opens «Фінанси» → «Підписки».
     if (isSubscriptionNotification(response)) {
         router.navigate({ pathname: '/money', params: { section: 'subscriptions' } });
         return;

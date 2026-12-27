@@ -107,7 +107,7 @@ function CategoryBody({ kind, category, onSave, onArchive, onClose }: Omit<Props
                         <Text style={[styles.currency, { color: theme.textSecondary }]}>{currencySign(baseCurrency())}</Text>
                     </View>
                     <Text style={[settingsText.hint, { color: theme.textSecondary }]}>
-                        Fill покаже на «Грошах», скільки з ліміту вже витрачено цього місяця.
+                        Fill покаже у «Фінансах», скільки з ліміту вже витрачено цього місяця.
                     </Text>
                 </View>
             ) : undefined}

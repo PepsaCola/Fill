@@ -4,29 +4,49 @@ import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
 import { getPhoneCalendarState, hidePhoneEvents, showPhoneEvents } from '@/features/calendar/phone-events';
-import { loadAccess, updateAccess } from '@/features/settings/access-storage';
+import { type AccessSettings, loadAccess, updateAccess } from '@/features/settings/access-storage';
 import { useTheme } from '@/hooks/use-theme';
 
 import { TextLink, ToggleRow, settingsText } from './settings-section';
 
-/** Перемикачі доступу до календарів. Зміни діють одразу, без кнопки «Зберегти». */
+/** What the chat may see. Changes work at once, without a «Зберегти» button. */
 export function AccessSection() {
     const theme = useTheme();
     return (
         <View style={styles.container}>
-            <FillCalendarToggle />
+            <ChatAccessToggle
+                access="fillCalendar"
+                title="Календар Fill у чаті"
+                hint="Fill бачить події, створені тут, і пропонує зміни, які ти підтверджуєш. Додавати нові події чат може й без цього."
+            />
             {Platform.OS === 'web' ? undefined : <PhoneCalendarToggles />}
             <Text style={[settingsText.hint, { color: theme.textSecondary }]}>
                 Коли календар у чаті ввімкнено, назви, час і місце подій на найближчі 7 днів надсилаються обраному
                 провайдеру ШІ разом із твоїми повідомленнями.
                 {Platform.OS === 'web' ? ' Календар телефона доступний лише в застосунку на телефоні.' : ''}
             </Text>
+            <ChatAccessToggle
+                access="finance"
+                title="Фінанси у чаті"
+                hint="Fill відповідає про витрати, підказує, де зекономити, і записує витрати з чату. Без цього вкладка «Фінанси» працює як завжди."
+            />
+            <Text style={[settingsText.hint, { color: theme.textSecondary }]}>
+                Коли фінанси в чаті ввімкнено, підсумки місяця, ліміти, підписки, накопичення й останні записи з описами
+                надсилаються обраному провайдеру ШІ разом із твоїми повідомленнями. Те, що вже написано в чатах,
+                лишається в них і після вимкнення.
+            </Text>
         </View>
     );
 }
 
-/** Чи бачить чат власні події Fill. Працює на всіх пристроях, дозвіл системи не потрібен. */
-function FillCalendarToggle() {
+type ChatAccessToggleProps = {
+    access: keyof AccessSettings;
+    title: string;
+    hint: string;
+};
+
+/** Whether the chat sees some data of Fill itself. Works on every device, no system permission is needed. */
+function ChatAccessToggle({ access: key, title, hint }: ChatAccessToggleProps) {
     const theme = useTheme();
     const [isOn, setIsOn] = useState<boolean | null>(null);
     const [failed, setFailed] = useState(false);
@@ -34,18 +54,18 @@ function FillCalendarToggle() {
     useEffect(() => {
         let active = true;
         void loadAccess().then((access) => {
-            if (active) setIsOn(access.fillCalendar);
+            if (active) setIsOn(access[key]);
         });
         return () => {
             active = false;
         };
-    }, []);
+    }, [key]);
 
     const toggle = async (value: boolean) => {
         setIsOn(value);
         setFailed(false);
         try {
-            await updateAccess({ fillCalendar: value });
+            await updateAccess({ [key]: value });
         } catch {
             setIsOn(!value);
             setFailed(true);
@@ -55,14 +75,14 @@ function FillCalendarToggle() {
     return (
         <>
             <ToggleRow
-                title="Календар Fill у чаті"
-                hint="Fill бачить події, створені тут, і пропонує зміни, які ти підтверджуєш. Додавати нові події чат може й без цього."
+                title={title}
+                hint={hint}
                 value={isOn ?? false}
                 disabled={isOn === null}
                 onChange={(value) => void toggle(value)}
             />
             {failed ? (
-                <Text style={[settingsText.error, { color: theme.danger }]}>Не вдалося змінити доступ до календаря.</Text>
+                <Text style={[settingsText.error, { color: theme.danger }]}>Не вдалося змінити доступ.</Text>
             ) : undefined}
         </>
     );

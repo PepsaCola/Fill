@@ -10,6 +10,7 @@
     "mobile:fresh": "npm run start -w apps/mobile -- --tunnel --clear",
     "mobile:lan": "npm run start -w apps/mobile",
     "mobile:android": "npm run android -w apps/mobile",
-    "mobile:web": "npm run web -w apps/mobile"
+    "mobile:web": "npm run web -w apps/mobile",
+    "test": "npm run test -w apps/mobile --silent --"
   }
 }

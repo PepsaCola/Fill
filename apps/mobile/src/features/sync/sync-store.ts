@@ -370,11 +370,17 @@ async function updateRow(
 /** Вносить новий або змінений запис. Повертає, чи змінилися дані. */
 async function applyUpsert(db: SQLiteDatabase, entity: SyncEntity, row: InboxRow): Promise<boolean> {
     const tracked = await findTracked(db, row.entity, row.uid);
+    const payload = readPayload(entity, row);
     if (localWins(tracked, row.changed_at)) {
+        // The local change wins, but a column from keepLater never goes back: otherwise a subscription payment
+        // that was recorded and then deleted on another device would be recorded here again.
+        const later = Object.fromEntries(
+            (entity.keepLater ?? []).flatMap((name) => (payload?.[name] ? [[name, payload[name]]] : [])),
+        );
+        if (tracked?.local_key) await updateRow(db, entity, tracked.local_key, later);
         await dropIncoming(db, row);
         return false;
     }
-    const payload = readPayload(entity, row);
     // Незрозумілий запис лишаємо у «вхідних»: решті він не заважає.
     if (!payload) return false;
     const refs = await resolveRefs(db, entity.refs ?? [], payload);

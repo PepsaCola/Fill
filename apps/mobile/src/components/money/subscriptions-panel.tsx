@@ -138,7 +138,7 @@ function SuggestionRow({
     );
 }
 
-/** Розділ «Підписки» на «Грошах»: скільки виходить за місяць і список регулярних списань. */
+/** The «Підписки» part of the «Фінанси» tab: the monthly total and the list of regular payments. */
 export function SubscriptionsPanel() {
     const theme = useTheme();
     const today = localDateKey(new Date());

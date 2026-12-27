@@ -135,7 +135,7 @@ function parseDay(value: unknown, today: string): string | null | { error: strin
     const key = value.trim();
     if (key > today) return { error: 'Записати можна лише те, що вже сталося, а не майбутнє.' };
     if (key < shiftDayKey(today, -MAX_DAYS_BACK)) {
-        return { error: `З чату можна записати лише за останні ${MAX_DAYS_BACK} день. Давніші додай на вкладці «Гроші».` };
+        return { error: `З чату можна записати лише за останні ${MAX_DAYS_BACK} день. Давніші додай на вкладці «Фінанси».` };
     }
     return key === today ? null : key;
 }
@@ -177,7 +177,7 @@ function paceSource(forecast: MonthForecast): string {
     return 'за цей місяць';
 }
 
-/** Прогноз на кінець місяця одним абзацом; так само, як у картці на вкладці «Гроші». */
+/** The end-of-month forecast in one paragraph; the same as in the card on the «Фінанси» tab. */
 function describeForecast(forecast: MonthForecast): string {
     const { subscriptions } = forecast;
     const parts = [`${forecast.saved !== 0 ? 'вільних грошей зараз' : 'зараз'} ${formatMoney(forecast.balanceNow)}`];
@@ -229,7 +229,7 @@ export async function getMoneyContext(now: Date = new Date()): Promise<string | 
         const recent = entries.slice(0, RECENT_ENTRIES);
         const budgets = budgetProgress(categories, entries);
 
-        return `Гроші користувача: витрати й доходи. Основна валюта — ${CURRENCY_NAMES[base].title.toLowerCase()} (${base}): у ній підсумки, ліміти й прогноз. Суми пиши як у застосунку, наприклад «${formatMoney(125000)}».
+        return `Фінанси користувача (вкладка «Фінанси»): витрати й доходи. Основна валюта — ${CURRENCY_NAMES[base].title.toLowerCase()} (${base}): у ній підсумки, ліміти й прогноз. Суми пиши як у застосунку, наприклад «${formatMoney(125000)}».
 Щоб записати витрату чи дохід, виклич ${ADD_MONEY_TOOL.name}; щоб видалити помилковий запис — ${DELETE_MONEY_TOOL.name}; щоб поставити, змінити чи прибрати ліміт на місяць для категорії витрат — ${SET_BUDGET_TOOL.name}.
 На питання на кшталт «скільки ще можна витратити на кафе» відповідай за бюджетами нижче. Якщо в категорії ліміту немає, так і скажи й запропонуй його поставити.
 На питання на кшталт «скільки в мене лишиться до кінця місяця» чи «чи вистачить до зарплати» відповідай за прогнозом нижче: назви суму й коротко, з чого вона складається. Кажи, що це оцінка за звичним темпом витрат, і що доходи, які ще прийдуть, у ній не враховано. Сам прогноз не перераховуй.
@@ -381,6 +381,6 @@ export async function applyMoneyCall(call: ToolCall): Promise<string | null> {
         const sign = entry.kind === 'expense' ? '−' : '+';
         return `Запис видалено: ${sign}${formatEntryAmount(entry)} · ${entry.categoryTitle}. ${await monthNote(now)}`;
     } catch {
-        return 'Не вдалося змінити записи грошей.';
+        return 'Не вдалося змінити фінансові записи.';
     }
 }

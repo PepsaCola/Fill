@@ -163,7 +163,7 @@ function RowItem({
                 </Text>
                 <Text style={[styles.rowMeta, { color: theme.textSecondary }]} numberOfLines={1}>
                     {formatDayShort(row.day)}
-                    {row.duplicate ? ' · уже є в «Грошах»' : hint ? ` · ${hint}` : ''}
+                    {row.duplicate ? ' · уже є у «Фінансах»' : hint ? ` · ${hint}` : ''}
                 </Text>
                 {row.duplicate ? undefined : (
                     <Pressable
@@ -501,11 +501,11 @@ export default function MoneyImportScreen() {
                         </Text>
                         <Text style={[styles.text, { color: theme.textSecondary }]}>
                             {phase.added > 0
-                                ? 'Вони вже на вкладці «Гроші», кожен у своїй категорії.'
-                                : 'Усі операції з цього файлу вже були в «Грошах».'}
+                                ? 'Вони вже на вкладці «Фінанси», кожен у своїй категорії.'
+                                : 'Усі операції з цього файлу вже були у «Фінансах».'}
                             {phase.learned > 0 ? ` Fill запам'ятав виправлень: ${phase.learned}.` : ''}
                         </Text>
-                        <Button3D title="До «Грошей»" variant="primary" onPress={() => router.back()} />
+                        <Button3D title="До «Фінансів»" variant="primary" onPress={() => router.back()} />
                         <Button3D title="Ще один файл" variant="secondary" onPress={() => void chooseFile()} />
                     </View>
                 ) : (
@@ -522,7 +522,9 @@ export default function MoneyImportScreen() {
                         <View style={styles.privacy}>
                             <Icon name="lock" size={16} color={theme.textSecondary} />
                             <Text style={[styles.privacyText, { color: theme.textSecondary }]}>
-                                Файл читається лише на цьому пристрої й нікуди не відправляється.
+                                Файл читається лише на цьому пристрої й нікуди не відправляється. Додані операції стануть
+                                звичайними записами: ШІ бачить їх, лише якщо ввімкнено «Фінанси у чаті» (Налаштування →
+                                Доступи).
                             </Text>
                         </View>
                         <Button3D

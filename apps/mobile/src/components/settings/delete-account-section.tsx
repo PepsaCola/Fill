@@ -60,7 +60,7 @@ export function DeleteAccountSection({ email, onDeleted }: Props) {
             {isOpen ? (
                 <>
                     <Text style={hint}>
-                        Із сервера зникнуть {email} і все, що синхронізувалося: задачі, цілі, гроші, підписки,
+                        Із сервера зникнуть {email} і все, що синхронізувалося: задачі, цілі, фінанси, підписки,
                         накопичення й досягнення. Скасувати це не можна.
                     </Text>
                     <Text style={hint}>
