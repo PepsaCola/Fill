@@ -1,77 +1,71 @@
-import * as Calendar from 'expo-calendar/legacy';
 import { Platform } from 'react-native';
 
-import { isCalendarAccessible } from './calendar-context';
+import { ensureNotificationPermission } from '@/features/tasks/task-reminders';
+
+import { fillEventId, isCalendarAccessible } from './calendar-context';
+import { defaultReminder, keepReminder } from './event-form';
 import { type EventProposal, proposalAction } from './event-proposal';
+import { syncEventReminders } from './event-reminders';
+import { type CalendarId, createEvent } from './event-store';
+import { type EventDraft, deleteEvent, getEvent, updateEvent } from './events-repo';
+import { deletePhoneEvent, updatePhoneEvent } from './phone-event-store';
 
-// За скільки хвилин до початку нагадати про нову подію.
-const EVENT_ALARM_MINUTES = 15;
-
-/** Календар, у який додаємо події: на iPhone — календар за замовчуванням, інакше перший доступний для запису. */
-async function pickWritableCalendarId(): Promise<string> {
-    if (Platform.OS === 'ios') {
-        try {
-            const calendar = await Calendar.getDefaultCalendarAsync();
-            if (calendar.allowsModifications) return calendar.id;
-        } catch {
-            // Календаря за замовчуванням немає: шукаємо інший нижче.
-        }
-    }
-
-    const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
-    const writable =
-        calendars.find((c) => c.allowsModifications && c.isPrimary) ??
-        calendars.find((c) => c.allowsModifications);
-    if (!writable) {
-        throw new Error('На телефоні немає календаря, у який можна додавати події.');
-    }
-    return writable.id;
+function toDraft(proposal: EventProposal, remindMinutes: number | null): EventDraft {
+    const { title, startMs, endMs, allDay, location, notes, repeat = null } = proposal;
+    return { title, startMs, endMs, allDay, location, notes, remindMinutes, repeat };
 }
 
-/** Для повторюваної події змінюємо лише вибраний раз, а не всю серію. */
-function singleInstance(proposal: EventProposal): Calendar.RecurringEventOptions | undefined {
-    if (!proposal.recurring || proposal.instanceStartMs === undefined) return undefined;
-    return { futureEvents: false, instanceStartDate: new Date(proposal.instanceStartMs) };
+/** Після зміни подій Fill ставимо сповіщення заново. Без дозволу подія все одно лишається в календарі. */
+async function refreshReminders(remindMinutes: number | null): Promise<void> {
+    if (remindMinutes !== null) await ensureNotificationPermission().catch(() => {});
+    await syncEventReminders().catch(() => {});
 }
 
-/**
- * Виконує пропозицію з картки: додає, змінює чи видаляє подію в календарі телефона.
- * Викликається лише після натискання кнопки підтвердження.
- */
-export async function applyEventProposal(proposal: EventProposal): Promise<void> {
+/** Змінює чи видаляє подію календаря Fill; у повторюваної — лише цей раз. */
+async function applyToFillEvent(id: number, proposal: EventProposal): Promise<void> {
+    const event = await getEvent(id, proposal.instanceStartMs);
+    if (!event) throw new Error('Цієї події в календарі вже немає.');
+    if (proposalAction(proposal) === 'delete') {
+        await deleteEvent(event, 'this');
+        await refreshReminders(null);
+        return;
+    }
+    const remindMinutes = keepReminder(event, proposal.allDay);
+    await updateEvent(event, toDraft(proposal, remindMinutes), 'this');
+    await refreshReminders(remindMinutes);
+}
+
+/** Змінює чи видаляє подію календаря телефона. */
+async function applyToPhoneEvent(eventId: string, proposal: EventProposal): Promise<void> {
     if (Platform.OS === 'web') {
-        throw new Error('Змінювати календар можна лише в застосунку на телефоні.');
+        throw new Error('Події календаря телефона можна змінювати лише в застосунку на телефоні.');
     }
     if (!(await isCalendarAccessible())) {
         throw new Error('Немає доступу до календаря. Увімкни його в Налаштуваннях → Доступи.');
     }
-
-    const action = proposalAction(proposal);
-    const details = {
-        title: proposal.title,
-        startDate: new Date(proposal.startMs),
-        endDate: new Date(proposal.endMs),
-        allDay: proposal.allDay,
-        location: proposal.location ?? '',
-        notes: proposal.notes ?? '',
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    const target = {
+        eventId,
+        recurring: proposal.recurring === true,
+        instanceStartMs: proposal.instanceStartMs,
     };
+    if (proposalAction(proposal) === 'delete') await deletePhoneEvent(target, 'this');
+    else await updatePhoneEvent(target, toDraft(proposal, null), 'this');
+}
 
-    if (action === 'create') {
-        const calendarId = await pickWritableCalendarId();
-        await Calendar.createEventAsync(calendarId, {
-            ...details,
-            // Подіям із часом ставимо сигнал; для подій на весь день календар має свої правила.
-            alarms: proposal.allDay ? undefined : [{ relativeOffset: -EVENT_ALARM_MINUTES }],
-        });
+/**
+ * Виконує пропозицію з картки. Нова подія потрапляє в календар calendarId (null — Fill, він синхронізується
+ * між пристроями); зміна чи видалення — у той, де подія лежить. Викликається лише після натискання кнопки.
+ */
+export async function applyEventProposal(proposal: EventProposal, calendarId: CalendarId = null): Promise<void> {
+    if (proposalAction(proposal) === 'create') {
+        const remindMinutes = defaultReminder(proposal.allDay);
+        await createEvent(toDraft(proposal, remindMinutes), calendarId);
+        // Про подію в календарі телефона нагадує він сам.
+        if (calendarId === null) await refreshReminders(remindMinutes);
         return;
     }
-
     if (!proposal.eventId) throw new Error('Невідомо, яку подію змінювати.');
-
-    if (action === 'update') {
-        await Calendar.updateEventAsync(proposal.eventId, details, singleInstance(proposal));
-        return;
-    }
-    await Calendar.deleteEventAsync(proposal.eventId, singleInstance(proposal));
+    const ownId = fillEventId(proposal.eventId);
+    if (ownId !== null) await applyToFillEvent(ownId, proposal);
+    else await applyToPhoneEvent(proposal.eventId, proposal);
 }

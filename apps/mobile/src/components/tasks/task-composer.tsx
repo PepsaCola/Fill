@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -26,16 +26,21 @@ type Props = {
     busy: boolean;
     /** Активні цілі, до яких можна прив'язати задачу. */
     goals: Goal[];
+    /** На який день пропонувати задачу; без нього — сьогодні. */
+    day?: string;
+    /** Кнопка поруч із «Нова задача», поки форму не відкрито. */
+    beside?: ReactNode;
     onAdd: (draft: TaskDraft) => void;
 };
 
 /** Нова задача: спершу лише кнопка, а після натискання — форма з назвою, днем, нагадуванням і ціллю. */
-export function TaskComposer({ busy, goals, onAdd }: Props) {
+export function TaskComposer({ busy, goals, day, beside, onAdd }: Props) {
     const [open, setOpen] = useState(false);
 
     if (!open) {
-        return (
+        const button = (
             <Button3D
+                flex={beside !== undefined}
                 title="+ Нова задача"
                 variant="primary"
                 onPress={() => {
@@ -44,6 +49,13 @@ export function TaskComposer({ busy, goals, onAdd }: Props) {
                 }}
             />
         );
+        if (beside === undefined) return button;
+        return (
+            <View style={styles.buttons}>
+                {button}
+                {beside}
+            </View>
+        );
     }
 
     return (
@@ -51,6 +63,7 @@ export function TaskComposer({ busy, goals, onAdd }: Props) {
             <TaskForm
                 busy={busy}
                 goals={goals}
+                day={day}
                 onAdd={(draft) => {
                     onAdd(draft);
                     setOpen(false);
@@ -61,12 +74,20 @@ export function TaskComposer({ busy, goals, onAdd }: Props) {
     );
 }
 
-function TaskForm({ busy, goals, onAdd, onCancel }: Props & { onCancel: () => void }) {
+function TaskForm({ busy, goals, day, onAdd, onCancel }: Omit<Props, 'beside'> & { onCancel: () => void }) {
     const theme = useTheme();
     const [title, setTitle] = useState('');
-    const [schedule, setSchedule] = useState<Schedule>(() => ({ day: localDateKey(new Date()), clock: null }));
+    const [schedule, setSchedule] = useState<Schedule>(() => ({ day: day ?? localDateKey(new Date()), clock: null }));
+    const [shownDay, setShownDay] = useState(day);
     const [goal, setGoal] = useState<TaskGoalLink | null>(null);
     const [error, setError] = useState<string | null>(null);
+
+    // Поки форма відкрита, у календарі вибрали інший день: переносимо задачу туди, назва лишається.
+    if (day !== undefined && day !== shownDay) {
+        setShownDay(day);
+        setSchedule((prev) => ({ ...prev, day }));
+        setError(null);
+    }
 
     const canAdd = title.trim().length > 0 && !busy;
 

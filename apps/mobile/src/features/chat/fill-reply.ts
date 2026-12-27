@@ -89,19 +89,20 @@ export function toChatTurns(messages: ChatMessage[]): ChatTurn[] {
  */
 function toCalendarProposal(
     call: ToolCall,
-    snapshot: CalendarSnapshot,
+    snapshot: CalendarSnapshot | null,
 ): EventProposal | string | null {
     if (call.name === PROPOSE_EVENT_TOOL.name) {
-        return parseEventProposal(call.input) ?? 'Не вдалося підготувати подію: незрозуміла дата.';
+        return parseEventProposal(call.input) ?? 'Не вдалося підготувати подію: незрозуміла дата або повтор.';
     }
     if (call.name !== PROPOSE_EVENT_UPDATE_TOOL.name && call.name !== PROPOSE_EVENT_DELETE_TOOL.name) {
         return null;
     }
 
     const ref = typeof call.input.event_ref === 'string' ? call.input.event_ref.replace(/[[\]\s]/g, '') : '';
-    const event = snapshot.events.get(ref);
+    const event = snapshot?.events.get(ref);
+    if (!snapshot) return 'Календаря в чаті не видно: увімкни його в Налаштуваннях → Доступи.';
     if (!event) return 'Не знайшов цю подію в календарі.';
-    if (!event.editable) return `Подію «${event.title}» не можна змінити: цей календар лише для читання.`;
+    if (!event.editable) return `Подію «${event.title}» не можна змінити: вона лише для читання (чуже запрошення, свята або підписка).`;
 
     if (call.name === PROPOSE_EVENT_DELETE_TOOL.name) return eventDeleteProposal(event);
     return parseEventUpdate(call.input, event);
@@ -152,9 +153,10 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
     const money =
         moneyBase === null ? null : [moneyBase, subscriptions, savings].filter((part) => part !== null).join('\n\n');
 
-    const tools: ToolDefinition[] = [UPDATE_INITIATIVE_TOOL];
-    // Пропонувати зміни календаря Fill може лише тоді, коли доступ до календаря увімкнено.
-    if (snapshot) tools.push(PROPOSE_EVENT_TOOL, PROPOSE_EVENT_UPDATE_TOOL, PROPOSE_EVENT_DELETE_TOOL);
+    // Нову подію можна запропонувати завжди: вона піде в календар Fill, а наявних подій для цього не видно.
+    const tools: ToolDefinition[] = [UPDATE_INITIATIVE_TOOL, PROPOSE_EVENT_TOOL];
+    // Змінювати й видаляти — лише коли календар дозволено показувати ШІ.
+    if (snapshot) tools.push(PROPOSE_EVENT_UPDATE_TOOL, PROPOSE_EVENT_DELETE_TOOL);
     // Інструменти задач лише тоді, коли база доступна.
     if (tasks !== null) tools.push(...TASK_TOOLS);
     if (goals !== null) tools.push(...GOAL_TOOLS);
@@ -193,7 +195,7 @@ export async function getFillReply(settings: AiSettings, history: ChatMessage[])
             notes.push(memoryNote);
             continue;
         }
-        const calendarResult = snapshot ? toCalendarProposal(call, snapshot) : null;
+        const calendarResult = toCalendarProposal(call, snapshot);
         if (typeof calendarResult === 'string') {
             notes.push(calendarResult);
             continue;

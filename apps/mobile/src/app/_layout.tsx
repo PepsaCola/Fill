@@ -14,6 +14,7 @@ import { AppState, Platform, useColorScheme } from 'react-native';
 
 import { AchievementHost } from '@/components/achievements/achievement-host';
 import { Colors, Fonts } from '@/constants/theme';
+import { eventNotificationDay, syncEventReminders } from '@/features/calendar/event-reminders';
 import { isGoalsNotification, refreshStreakReminder } from '@/features/goals/streak-reminder';
 import { isStatementNotification } from '@/features/money/import/statement-reminder';
 import { isSubscriptionNotification, refreshSubscriptionReminders } from '@/features/money/subscription-reminder';
@@ -78,6 +79,12 @@ async function onReminderResponse(response: Notifications.NotificationResponse):
         router.navigate({ pathname: '/money', params: { section: 'subscriptions' } });
         return;
     }
+    // Нагадування про подію відкриває її день у календарі.
+    const eventDay = eventNotificationDay(response);
+    if (eventDay) {
+        router.navigate({ pathname: '/calendar', params: { day: eventDay, tap: String(Date.now()) } });
+        return;
+    }
     try {
         const openTasks = await handleReminderResponse(response);
         if (openTasks) router.navigate('/tasks');
@@ -120,11 +127,13 @@ export default function RootLayout() {
 
         // Під час запуску й повернення в застосунок оновлюємо розклад нагадувань.
         syncTaskReminders().catch(() => {});
+        syncEventReminders().catch(() => {});
         refreshStreakReminder();
         refreshSubscriptionReminders();
         const appState = AppState.addEventListener('change', (state) => {
             if (state !== 'active') return;
             syncTaskReminders().catch(() => {});
+            syncEventReminders().catch(() => {});
             refreshStreakReminder();
             refreshSubscriptionReminders();
         });

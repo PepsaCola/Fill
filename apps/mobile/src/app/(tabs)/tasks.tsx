@@ -10,32 +10,19 @@ import {
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { describeGoalLink } from '@/components/tasks/goal-link';
-import { type TaskDraft, TaskComposer } from '@/components/tasks/task-composer';
-import { type TaskChange, TaskEditSheet } from '@/components/tasks/task-edit-sheet';
-import { type CaptionLine, TaskRow } from '@/components/tasks/task-row';
+import { taskCaption } from '@/components/tasks/task-caption';
+import { TaskComposer } from '@/components/tasks/task-composer';
+import { TaskEditSheet } from '@/components/tasks/task-edit-sheet';
+import { TaskRow } from '@/components/tasks/task-row';
 import { Icon } from '@/components/ui/icon';
 import { Depth, Fonts, MaxContentWidth, Radius, Spacing, WideBreakpoint } from '@/constants/theme';
-import { confirmAction } from '@/features/chat/confirm';
 import { type Goal, listGoals } from '@/features/goals/goals-repo';
 import { localDateKey } from '@/features/proactive/morning-settings';
-import { ensureNotificationPermission, syncTaskReminders } from '@/features/tasks/task-reminders';
-import { describeRepeat } from '@/features/tasks/task-repeat';
-import { formatReminderWhen } from '@/features/tasks/task-tools';
-import {
-    type Task,
-    addTask,
-    completeTask,
-    deleteTask,
-    listCompletedSince,
-    listOpenTasks,
-    reopenTask,
-    rescheduleTask,
-    setTaskGoal,
-} from '@/features/tasks/tasks-repo';
+import { syncTaskReminders } from '@/features/tasks/task-reminders';
+import { type Task, listCompletedSince, listOpenTasks } from '@/features/tasks/tasks-repo';
 import { useLiveReload } from '@/hooks/use-live-reload';
+import { useTaskActions } from '@/hooks/use-task-actions';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDayWeekday } from '@/lib/day-key';
 import { softFade } from '@/lib/motion';
 
 type TaskSection = {
@@ -44,21 +31,6 @@ type TaskSection = {
     /** Чи показувати дату під назвою задачі. */
     showDate: boolean;
 };
-
-/** Підпис під задачею: дата, час нагадування, повтор і ціль, кожне з іконкою. */
-function taskCaption(task: Task, showDate: boolean, goals: Goal[]): CaptionLine[] | undefined {
-    if (task.completedAt !== null) return undefined;
-    const lines: CaptionLine[] = [];
-    if (task.remindAt !== null) {
-        lines.push({ icon: 'alarm', text: formatReminderWhen(task.remindAt) });
-        if (task.repeat) lines.push({ icon: 'repeat', text: describeRepeat(task.repeat, task.remindAt) });
-    } else if (showDate && task.dueDate) {
-        lines.push({ icon: 'calendar', text: formatDayWeekday(task.dueDate) });
-    }
-    const goal = task.goalId !== null ? goals.find((g) => g.id === task.goalId) : undefined;
-    if (goal) lines.push({ icon: 'goals', text: describeGoalLink(goal, task.goalAmount) });
-    return lines.length > 0 ? lines : undefined;
-}
 
 /** Розкладає задачі по групах: прострочені, сьогодні, заплановані, без дати, виконані сьогодні. */
 function buildSections(open: Task[], done: Task[], today: string): TaskSection[] {
@@ -137,7 +109,6 @@ export default function TasksScreen() {
     const [done, setDone] = useState<Task[]>([]);
     const [goals, setGoals] = useState<Goal[]>([]);
     const [error, setError] = useState<string | null>(null);
-    const [isBusy, setIsBusy] = useState(false);
     // Задача, відкрита у вікні редагування.
     const [editing, setEditing] = useState<Task | null>(null);
 
@@ -165,63 +136,7 @@ export default function TasksScreen() {
     // Оновлюємо список, коли вкладка відкривається: задачі могли змінити в чаті чи на іншому пристрої.
     useLiveReload(reload);
 
-    // Виконує зміну і перечитує список. Поки триває зміна, інші дії неактивні.
-    const run = async (action: () => Promise<unknown>) => {
-        setIsBusy(true);
-        let failure: string | null = null;
-        try {
-            await action();
-        } catch (e) {
-            failure =
-                e instanceof Error && e.message === 'notifications-denied'
-                    ? 'Задачу збережено, але сповіщення заборонені в налаштуваннях телефону, тож нагадування не прийде.'
-                    : 'Не вдалося змінити список задач.';
-        }
-        // Перечитування очищає старі помилки, тож нову показуємо вже після нього.
-        await reload();
-        if (failure) setError(failure);
-        setIsBusy(false);
-    };
-
-    const handleAdd = (draft: TaskDraft) => {
-        void run(async () => {
-            await addTask(draft);
-            // Нагадування без дозволу на сповіщення не прийде: просимо дозвіл одразу.
-            if (draft.remindAt !== null && (await ensureNotificationPermission()) === 'denied') {
-                throw new Error('notifications-denied');
-            }
-        });
-    };
-
-    const handleSave = (task: Task, change: TaskChange) => {
-        setEditing(null);
-        void run(async () => {
-            await rescheduleTask(task.id, change.dueDate, change.remindAt);
-            await setTaskGoal(task.id, change.goal);
-            if (change.remindAt !== null && (await ensureNotificationPermission()) === 'denied') {
-                throw new Error('notifications-denied');
-            }
-        });
-    };
-
-    // Видалення з вікна задачі: там уже було підтвердження другим натисканням.
-    const handleDeleteFromSheet = (task: Task) => {
-        setEditing(null);
-        void run(() => deleteTask(task.id));
-    };
-
-    const handleToggle = (task: Task) => {
-        void run(() => (task.completedAt === null ? completeTask(task.id) : reopenTask(task.id)));
-    };
-
-    const handleDelete = async (task: Task) => {
-        const confirmed = await confirmAction({
-            title: 'Видалити задачу?',
-            message: `«${task.title}» буде видалено назавжди разом із нагадуваннями.`,
-            confirmText: 'Видалити',
-        });
-        if (confirmed) void run(() => deleteTask(task.id));
-    };
+    const actions = useTaskActions(reload, setError);
 
     const today = localDateKey(new Date());
     const openCount = open?.length ?? 0;
@@ -242,7 +157,7 @@ export default function TasksScreen() {
                     </Text>
                 </View>
 
-                <TaskComposer busy={isBusy} goals={goals} onAdd={handleAdd} />
+                <TaskComposer busy={actions.isBusy} goals={goals} onAdd={(draft) => void actions.add(draft)} />
 
                 {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : undefined}
 
@@ -269,9 +184,11 @@ export default function TasksScreen() {
                             <TaskRow
                                 task={item}
                                 caption={taskCaption(item, section.showDate, goals)}
-                                disabled={isBusy}
-                                onToggle={handleToggle}
-                                onOpen={(task) => (task.completedAt === null ? setEditing(task) : void handleDelete(task))}
+                                disabled={actions.isBusy}
+                                onToggle={(task) => void actions.toggle(task)}
+                                onOpen={(task) =>
+                                    task.completedAt === null ? setEditing(task) : void actions.confirmRemove(task)
+                                }
                             />
                         )}
                         ListEmptyComponent={<EmptyState />}
@@ -292,8 +209,14 @@ export default function TasksScreen() {
             <TaskEditSheet
                 task={editing}
                 goals={goals}
-                onSave={handleSave}
-                onDelete={handleDeleteFromSheet}
+                onSave={(task, change) => {
+                    setEditing(null);
+                    void actions.save(task, change);
+                }}
+                onDelete={(task) => {
+                    setEditing(null);
+                    void actions.remove(task);
+                }}
                 onClose={() => setEditing(null)}
             />
         </SafeAreaView>

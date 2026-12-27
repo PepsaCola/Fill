@@ -5,10 +5,17 @@ import { Platform } from 'react-native';
 
 import { loadAccess } from '@/features/settings/access-storage';
 
+import { type FillEvent, listEventsBetween } from './events-repo';
+import { loadHiddenCalendars } from './hidden-calendars';
+import { isEditable, isRecurring } from './phone-event-store';
+
 // На скільки днів уперед Fill бачить календар.
 export const CALENDAR_DAYS_AHEAD = 7;
 // Обмеження, щоб не надсилати моделі надто багато тексту.
 const MAX_EVENTS = 60;
+
+// Номер події Fill у пропозиціях: за префіксом відрізняємо її від події телефона.
+const FILL_PREFIX = 'fill:';
 
 /** Подія з календаря, на яку модель може послатися коротким позначенням (e1, e2, …). */
 export type CalendarEventRef = {
@@ -58,7 +65,22 @@ function optionalText(value: string | null | undefined): string | undefined {
     return text ? text : undefined;
 }
 
-/** Чи дозволено Fill читати календар: і перемикач у налаштуваннях, і дозвіл системи. */
+/** Номер події Fill або null, якщо це подія телефона. */
+export function fillEventId(eventId: string): number | null {
+    if (!eventId.startsWith(FILL_PREFIX)) return null;
+    const id = Number(eventId.slice(FILL_PREFIX.length));
+    return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+type ContextEvent = Omit<CalendarEventRef, 'ref'>;
+
+function ofFill(event: FillEvent): ContextEvent {
+    const { id, title, startMs, endMs, allDay, location, notes, repeat } = event;
+    const recurring = repeat !== null;
+    return { eventId: `${FILL_PREFIX}${id}`, title, startMs, endMs, allDay, location, notes, recurring, editable: true };
+}
+
+/** Чи дозволено Fill читати календар телефона: і перемикач у налаштуваннях, і дозвіл системи. */
 export async function isCalendarAccessible(): Promise<boolean> {
     if (Platform.OS === 'web') return false;
     const access = await loadAccess();
@@ -67,59 +89,66 @@ export async function isCalendarAccessible(): Promise<boolean> {
     return permission.granted;
 }
 
-/** Події на найближчі дні разом із позначеннями для змін. null, якщо доступу немає. */
+/** Події календаря телефона. null, якщо доступу немає або прочитати не вдалося. */
+async function readPhone(start: Date, end: Date): Promise<ContextEvent[] | null> {
+    if (!(await isCalendarAccessible())) return null;
+    // A calendar hidden from Fill is not sent to the AI either.
+    const hidden = await loadHiddenCalendars();
+    const calendars = (await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT)).filter((c) => !hidden.has(c.id));
+    if (calendars.length === 0) return [];
+    const byId = new Map(calendars.map((c) => [c.id, c]));
+    const raw = await Calendar.getEventsAsync(
+        calendars.map((c) => c.id),
+        start,
+        end,
+    );
+    return raw.map((event) => ({
+        eventId: event.id,
+        title: event.title?.trim() || '(без назви)',
+        startMs: new Date(event.startDate).getTime(),
+        endMs: new Date(event.endDate).getTime(),
+        allDay: event.allDay,
+        location: optionalText(event.location),
+        notes: optionalText(event.notes),
+        recurring: isRecurring(event),
+        editable: isEditable(event, byId.get(event.calendarId)),
+    }));
+}
+
+/** Події календаря Fill. null, якщо їх не дозволено показувати ШІ. */
+async function readFill(start: Date, end: Date): Promise<ContextEvent[] | null> {
+    const access = await loadAccess();
+    if (!access.fillCalendar) return null;
+    return (await listEventsBetween(start.getTime(), end.getTime())).map(ofFill);
+}
+
+/**
+ * Події на найближчі дні разом із позначеннями для змін: з календаря Fill і календаря телефона,
+ * кожен — лише якщо його дозволено в налаштуваннях. null, якщо не дозволено жодного.
+ */
 export async function getCalendarSnapshot(now: Date = new Date()): Promise<CalendarSnapshot | null> {
-    try {
-        if (!(await isCalendarAccessible())) return null;
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + CALENDAR_DAYS_AHEAD + 1);
 
-        const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
-        if (calendars.length === 0) return { text: '', events: new Map() };
-        const editableCalendars = new Set(
-            calendars.filter((c) => c.allowsModifications).map((c) => c.id),
-        );
+    // Якщо один календар прочитати не вдалося, Fill відповідає з іншим або без календаря.
+    const sources = await Promise.all([
+        readFill(start, end).catch(() => null),
+        readPhone(start, end).catch(() => null),
+    ]);
+    const available = sources.filter((source) => source !== null);
+    if (available.length === 0) return null;
 
-        const start = new Date(now);
-        start.setHours(0, 0, 0, 0);
-        const end = new Date(start);
-        end.setDate(end.getDate() + CALENDAR_DAYS_AHEAD + 1);
-
-        const raw = await Calendar.getEventsAsync(
-            calendars.map((c) => c.id),
-            start,
-            end,
-        );
-
-        const events = raw
-            .map((event) => ({
-                event,
-                startMs: new Date(event.startDate).getTime(),
-                endMs: new Date(event.endDate).getTime(),
-            }))
-            .sort((a, b) => a.startMs - b.startMs)
-            .slice(0, MAX_EVENTS)
-            .map(
-                ({ event, startMs, endMs }, index): CalendarEventRef => ({
-                    ref: `e${index + 1}`,
-                    eventId: event.id,
-                    title: event.title?.trim() || '(без назви)',
-                    startMs,
-                    endMs,
-                    allDay: event.allDay,
-                    location: optionalText(event.location),
-                    notes: optionalText(event.notes),
-                    recurring: event.recurrenceRule != null,
-                    editable: editableCalendars.has(event.calendarId),
-                }),
-            );
-
-        return {
-            text: events.map(formatEvent).join('\n'),
-            events: new Map(events.map((e) => [e.ref, e])),
-        };
-    } catch {
-        // Якщо календар прочитати не вдалося, Fill просто відповідає без нього.
-        return null;
-    }
+    const events = available
+        .flat()
+        .sort((a, b) => a.startMs - b.startMs)
+        .slice(0, MAX_EVENTS)
+        .map((event, index): CalendarEventRef => ({ ref: `e${index + 1}`, ...event }));
+    return {
+        text: events.map(formatEvent).join('\n'),
+        events: new Map(events.map((e) => [e.ref, e])),
+    };
 }
 
 /**

@@ -2,6 +2,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { Fonts, Radius, Spacing } from '@/constants/theme';
+import { proposalCalendar } from '@/features/calendar/event-destination';
+import type { CalendarId } from '@/features/calendar/event-store';
+import type { PhoneCalendar } from '@/features/calendar/phone-event-store';
 import type { ChatMessage } from '@/features/chat/types';
 import { useTheme } from '@/hooks/use-theme';
 import { popIn } from '@/lib/motion';
@@ -16,6 +19,11 @@ type Props = {
     /** id повідомлення, подія з якого саме додається в календар. */
     busyMessageId?: string | null;
     onEventDecision?: (messageId: string, decision: EventDecision) => void;
+    /** Календарі телефона, які можна вибрати на картці нової події. */
+    calendars?: PhoneCalendar[];
+    /** Куди додавали подію востаннє: пропонуємо, доки на картці не вибрали інше. */
+    destination?: CalendarId;
+    onPickCalendar?: (messageId: string, calendarId: CalendarId) => void;
 };
 
 /** Кружечок з літерою F поруч із повідомленнями Fill. */
@@ -28,7 +36,14 @@ export function FillAvatar() {
     );
 }
 
-export function MessageBubble({ message, busyMessageId, onEventDecision }: Props) {
+export function MessageBubble({
+    message,
+    busyMessageId,
+    onEventDecision,
+    calendars = [],
+    destination = null,
+    onPickCalendar,
+}: Props) {
     const theme = useTheme();
     const isUser = message.role === 'user';
     const isFresh = Date.now() - message.createdAt < FRESH_MS;
@@ -63,6 +78,9 @@ export function MessageBubble({ message, busyMessageId, onEventDecision }: Props
                         isBusy={busyMessageId === message.id}
                         canDecide={!busyMessageId && !!onEventDecision}
                         onDecision={(decision) => onEventDecision?.(message.id, decision)}
+                        calendars={calendars}
+                        calendarId={proposalCalendar(message.eventProposal, calendars, destination)}
+                        onPickCalendar={(calendarId) => onPickCalendar?.(message.id, calendarId)}
                     />
                 ) : undefined}
             </View>

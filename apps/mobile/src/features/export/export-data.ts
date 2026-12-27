@@ -1,4 +1,5 @@
 import { type AchievementStats, achievementStates, TIER_LABELS } from '@/features/achievements/achievements';
+import { describeEventRepeat, isRepeatEvery } from '@/features/calendar/event-repeat';
 import { getDatabase } from '@/features/db/database';
 import { SYNC_ENTITIES } from '@/features/db/sync-entities';
 import { describeTarget, isGoalPeriod, isGoalUnit } from '@/features/goals/goal-progress';
@@ -52,6 +53,11 @@ const time = (ms: string | number | null): Cell =>
     typeof ms === 'number' ? { date: new Date(ms), withTime: true } : null;
 const day = (key: string | number | null): Cell =>
     typeof key === 'string' ? (/^\d{4}-\d\d-\d\d$/.test(key) ? { date: parseDayKey(key), withTime: false } : key) : null;
+function repeatOf({ repeat, repeat_until: until, start_at: startAt, start_day: startDay }: Row): string | null {
+    if (!isRepeatEvery(repeat)) return null;
+    const startMs = typeof startDay === 'string' ? parseDayKey(startDay).getTime() : Number(startAt);
+    return describeEventRepeat({ every: repeat, until: typeof until === 'string' ? until : null }, startMs);
+}
 const kind = (value: string | number | null): string => (value === 'income' ? 'Дохід' : 'Витрата');
 
 /** Назва запису за його id. */
@@ -130,6 +136,29 @@ function mainSheets(tables: Tables): Sheet[] {
                 time(task.completed_at),
                 task.done_count || null,
                 time(task.created_at),
+            ]),
+        },
+        {
+            name: 'Події',
+            columns: [
+                { title: 'Подія', width: 40 },
+                { title: 'Початок', width: 18 },
+                { title: 'Кінець', width: 18 },
+                { title: 'Весь день', width: 11 },
+                { title: 'Повтор', width: 30 },
+                { title: 'Місце', width: 32 },
+                { title: 'Нотатки', width: 40 },
+                { title: 'Створено', width: 18 },
+            ],
+            rows: tables.events.map((event) => [
+                text(event.title),
+                event.start_day === null ? time(event.start_at) : day(event.start_day),
+                event.end_day === null ? time(event.end_at) : day(event.end_day),
+                yes(event.start_day),
+                text(repeatOf(event)),
+                text(event.location),
+                text(event.notes),
+                time(event.created_at),
             ]),
         },
         {

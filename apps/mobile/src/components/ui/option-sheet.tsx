@@ -11,6 +11,8 @@ export type SheetOption<T> = {
     label: string;
     /** Пояснення або приклад під назвою. */
     hint?: string;
+    /** Кольорова крапка ліворуч, наприклад колір календаря. */
+    color?: string;
 };
 
 type Props<T> = {
@@ -23,45 +25,59 @@ type Props<T> = {
 };
 
 /** Вікно вибору одного варіанта зі списку, з поясненням під кожним. */
-export function OptionSheet<T extends string | number | null>({ visible, title, options, value, onPick, onClose }: Props<T>) {
-    const theme = useTheme();
+export function OptionSheet<T extends string | number | null>({ visible, title, onClose, ...list }: Props<T>) {
     return (
         <BottomSheet visible={visible} title={title} onClose={onClose}>
-            <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
-                {options.map((option) => {
-                    const selected = option.value === value;
-                    return (
-                        <Pressable
-                            key={String(option.value)}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected }}
-                            onPress={() => {
-                                tapHaptic();
-                                onPick(option.value);
-                            }}
-                            style={({ pressed }) => [
-                                styles.item,
-                                {
-                                    backgroundColor: pressed || selected ? theme.accentSoft : theme.surface,
-                                    borderColor: selected ? theme.accent : theme.border,
-                                },
-                            ]}>
-                            <View style={styles.itemText}>
-                                <Text style={[styles.label, { color: theme.text }]} numberOfLines={2}>
-                                    {option.label}
-                                </Text>
-                                {option.hint ? (
-                                    <Text style={[styles.hint, { color: theme.textSecondary }]} numberOfLines={2}>
-                                        {option.hint}
-                                    </Text>
-                                ) : undefined}
-                            </View>
-                            {selected ? <Icon name="check" size={18} color={theme.accent} weight="bold" /> : undefined}
-                        </Pressable>
-                    );
-                })}
-            </ScrollView>
+            <OptionList {...list} />
         </BottomSheet>
+    );
+}
+
+/** Сам список. Окремо — для форм, де вибирають у тому самому вікні. */
+export function OptionList<T extends string | number | null>({
+    options,
+    value,
+    onPick,
+}: Pick<Props<T>, 'options' | 'value' | 'onPick'>) {
+    const theme = useTheme();
+    return (
+        <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
+            {options.map((option) => {
+                const selected = option.value === value;
+                return (
+                    <Pressable
+                        key={String(option.value)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        onPress={() => {
+                            tapHaptic();
+                            onPick(option.value);
+                        }}
+                        style={({ pressed }) => [
+                            styles.item,
+                            {
+                                backgroundColor: pressed || selected ? theme.accentSoft : theme.surface,
+                                borderColor: selected ? theme.accent : theme.border,
+                            },
+                        ]}>
+                        {option.color ? (
+                            <View style={[styles.dot, { backgroundColor: option.color }]} />
+                        ) : undefined}
+                        <View style={styles.itemText}>
+                            <Text style={[styles.label, { color: theme.text }]} numberOfLines={2}>
+                                {option.label}
+                            </Text>
+                            {option.hint ? (
+                                <Text style={[styles.hint, { color: theme.textSecondary }]} numberOfLines={2}>
+                                    {option.hint}
+                                </Text>
+                            ) : undefined}
+                        </View>
+                        {selected ? <Icon name="check" size={18} color={theme.accent} weight="bold" /> : undefined}
+                    </Pressable>
+                );
+            })}
+        </ScrollView>
     );
 }
 
@@ -80,6 +96,11 @@ const styles = StyleSheet.create({
         paddingHorizontal: Spacing.three,
         borderRadius: Radius.md,
         borderWidth: 1.5,
+    },
+    dot: {
+        width: 12,
+        height: 12,
+        borderRadius: 6,
     },
     itemText: {
         flex: 1,

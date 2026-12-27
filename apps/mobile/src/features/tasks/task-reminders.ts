@@ -19,8 +19,8 @@ const ACTION_DONE = 'done';
 const ACTION_SNOOZE = 'snooze';
 
 const SNOOZE_MS = 60 * 60 * 1000;
-// iPhone тримає не більше 64 запланованих сповіщень від застосунку; лишаємо запас.
-const MAX_SCHEDULED = 50;
+// iPhone тримає не більше 64 запланованих сповіщень від застосунку; лишаємо місце подіям та іншим.
+const MAX_SCHEDULED = 40;
 // Скільки наступних разів повторюваної задачі планувати наперед.
 const REPEAT_AHEAD = 7;
 

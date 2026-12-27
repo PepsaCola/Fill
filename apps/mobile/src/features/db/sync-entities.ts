@@ -216,6 +216,28 @@ export const SYNC_ENTITIES: readonly SyncEntity[] = [
         autoInsert: () => '1',
     },
     {
+        // Власні події календаря Fill. Події телефона сюди не потрапляють: вони лишаються на ньому.
+        table: 'events',
+        ...byId,
+        columns: [
+            'title',
+            'start_at',
+            'end_at',
+            'start_day',
+            'end_day',
+            'location',
+            'notes',
+            'remind_minutes',
+            'repeat',
+            'repeat_until',
+            'repeat_skipped',
+            'created_at',
+        ],
+        // Формат 1 повтору не знає: старий Fill показав би всю серію одним днем.
+        format: 2,
+        formatFor: ({ repeat }) => (repeat === null ? 1 : 2),
+    },
+    {
         // Налаштування, спільні для всіх пристроїв: зараз це основна валюта.
         table: 'app_settings',
         columns: ['key', 'value'],

@@ -1,5 +1,6 @@
 import { getDatabase } from '@/features/db/database';
 import { localDateKey } from '@/features/proactive/morning-settings';
+import { parseDayKey } from '@/lib/day-key';
 
 import {
     type TaskRepeat,
@@ -133,6 +134,25 @@ export async function listCompletedSince(since: number, limit = 20): Promise<Tas
          ORDER BY completed_at DESC
              LIMIT ?`,
         [since, limit],
+    );
+    return rows.map(toTask);
+}
+
+/**
+ * Задачі для календаря між двома днями (включно): заплановані на ці дні,
+ * виконані без дати, а також повторювані, чиї наступні рази можуть сюди потрапити.
+ */
+export async function listTasksBetween(first: string, last: string): Promise<Task[]> {
+    const db = await getDatabase();
+    const startMs = parseDayKey(first).getTime();
+    const endMs = startOfTomorrow(parseDayKey(last));
+    const rows = await db.getAllAsync<TaskRow>(
+        `SELECT * FROM tasks
+         WHERE due_date BETWEEN ? AND ?
+            OR (completed_at IS NULL AND repeat IS NOT NULL AND remind_at < ?)
+            OR (due_date IS NULL AND completed_at >= ? AND completed_at < ?)
+         ORDER BY created_at, id`,
+        [first, last, endMs, startMs, endMs],
     );
     return rows.map(toTask);
 }
@@ -275,4 +295,4 @@ export async function deleteTask(id: number): Promise<boolean> {
     const db = await getDatabase();
     const result = await db.runAsync('DELETE FROM tasks WHERE id = ?', [id]);
     return result.changes > 0;
-}
+}

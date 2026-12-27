@@ -3,26 +3,88 @@ import { useEffect, useState } from 'react';
 import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
+import { getPhoneCalendarState, hidePhoneEvents, showPhoneEvents } from '@/features/calendar/phone-events';
 import { loadAccess, updateAccess } from '@/features/settings/access-storage';
 import { useTheme } from '@/hooks/use-theme';
 
 import { TextLink, ToggleRow, settingsText } from './settings-section';
 
-/** Перемикачі доступу Fill до даних телефона. Зміни діють одразу, без кнопки «Зберегти». */
+/** Перемикачі доступу до календарів. Зміни діють одразу, без кнопки «Зберегти». */
 export function AccessSection() {
     const theme = useTheme();
+    return (
+        <View style={styles.container}>
+            <FillCalendarToggle />
+            {Platform.OS === 'web' ? undefined : <PhoneCalendarToggles />}
+            <Text style={[settingsText.hint, { color: theme.textSecondary }]}>
+                Коли календар у чаті ввімкнено, назви, час і місце подій на найближчі 7 днів надсилаються обраному
+                провайдеру ШІ разом із твоїми повідомленнями.
+                {Platform.OS === 'web' ? ' Календар телефона доступний лише в застосунку на телефоні.' : ''}
+            </Text>
+        </View>
+    );
+}
+
+/** Чи бачить чат власні події Fill. Працює на всіх пристроях, дозвіл системи не потрібен. */
+function FillCalendarToggle() {
+    const theme = useTheme();
+    const [isOn, setIsOn] = useState<boolean | null>(null);
+    const [failed, setFailed] = useState(false);
+
+    useEffect(() => {
+        let active = true;
+        void loadAccess().then((access) => {
+            if (active) setIsOn(access.fillCalendar);
+        });
+        return () => {
+            active = false;
+        };
+    }, []);
+
+    const toggle = async (value: boolean) => {
+        setIsOn(value);
+        setFailed(false);
+        try {
+            await updateAccess({ fillCalendar: value });
+        } catch {
+            setIsOn(!value);
+            setFailed(true);
+        }
+    };
+
+    return (
+        <>
+            <ToggleRow
+                title="Календар Fill у чаті"
+                hint="Fill бачить події, створені тут, і пропонує зміни, які ти підтверджуєш. Додавати нові події чат може й без цього."
+                value={isOn ?? false}
+                disabled={isOn === null}
+                onChange={(value) => void toggle(value)}
+            />
+            {failed ? (
+                <Text style={[settingsText.error, { color: theme.danger }]}>Не вдалося змінити доступ до календаря.</Text>
+            ) : undefined}
+        </>
+    );
+}
+
+/** Календар телефона: окремо показ на вкладці й доступ чату. */
+function PhoneCalendarToggles() {
+    const theme = useTheme();
     const [calendarOn, setCalendarOn] = useState<boolean | null>(null);
+    const [screenOn, setScreenOn] = useState<boolean | null>(null);
     const [message, setMessage] = useState<string | null>(null);
     const [canOpenSettings, setCanOpenSettings] = useState(false);
     const [isBusy, setIsBusy] = useState(false);
 
     useEffect(() => {
-        if (Platform.OS === 'web') return;
         let active = true;
         (async () => {
             const access = await loadAccess();
             const permission = await Calendar.getCalendarPermissionsAsync();
+            const screen = await getPhoneCalendarState();
             if (!active) return;
+            setScreenOn(screen === 'on');
             setCalendarOn(access.calendar && permission.granted);
             if (access.calendar && !permission.granted) {
                 setMessage('Дозвіл на календар було відкликано в налаштуваннях iPhone.');
@@ -33,14 +95,6 @@ export function AccessSection() {
             active = false;
         };
     }, []);
-
-    if (Platform.OS === 'web') {
-        return (
-            <Text style={[settingsText.hint, { color: theme.textSecondary }]}>
-                Доступ до календаря працює лише в застосунку на телефоні.
-            </Text>
-        );
-    }
 
     const toggleCalendar = async (value: boolean) => {
         setIsBusy(true);
@@ -73,11 +127,44 @@ export function AccessSection() {
         }
     };
 
+    const toggleScreen = async (value: boolean) => {
+        setIsBusy(true);
+        setMessage(null);
+        setCanOpenSettings(false);
+        try {
+            if (!value) {
+                await hidePhoneEvents();
+                setScreenOn(false);
+                return;
+            }
+            const state = await showPhoneEvents();
+            setScreenOn(state === 'on');
+            if (state === 'on') return;
+            setMessage(
+                state === 'blocked'
+                    ? 'Доступ до календаря заборонено. Його можна увімкнути в налаштуваннях iPhone.'
+                    : 'Доступ не надано.',
+            );
+            setCanOpenSettings(state === 'blocked');
+        } catch {
+            setMessage('Не вдалося змінити доступ до календаря.');
+        } finally {
+            setIsBusy(false);
+        }
+    };
+
     return (
         <View style={styles.container}>
             <ToggleRow
-                title="Календар"
-                hint="Fill бачить події на найближчі 7 днів і пропонує зміни, які ти підтверджуєш."
+                title="Календар телефона на вкладці"
+                hint="Події телефона поруч із подіями й задачами Fill: їх можна відкрити й змінити. У ШІ звідси нічого не йде."
+                value={screenOn ?? false}
+                disabled={screenOn === null || isBusy}
+                onChange={(value) => void toggleScreen(value)}
+            />
+            <ToggleRow
+                title="Календар телефона у чаті"
+                hint="Fill бачить події телефона й пропонує зміни, які ти підтверджуєш."
                 value={calendarOn ?? false}
                 disabled={calendarOn === null || isBusy}
                 onChange={(value) => void toggleCalendar(value)}
@@ -87,11 +174,6 @@ export function AccessSection() {
             {canOpenSettings ? (
                 <TextLink label="Відкрити налаштування iPhone →" onPress={() => void Linking.openSettings()} />
             ) : undefined}
-
-            <Text style={[settingsText.hint, { color: theme.textSecondary }]}>
-                Коли доступ увімкнено, назви, час і місце подій надсилаються обраному провайдеру ШІ разом
-                із твоїми повідомленнями.
-            </Text>
         </View>
     );
 }

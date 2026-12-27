@@ -36,12 +36,13 @@ type Props = {
 export function TimeSheet({ visible, title, onClose, ...props }: Props) {
     return (
         <BottomSheet visible={visible} title={title} onClose={onClose}>
-            <TimeBody onClose={onClose} {...props} />
+            <TimePicker onClose={onClose} {...props} />
         </BottomSheet>
     );
 }
 
-function TimeBody({ value, onConfirm, onClose }: Omit<Props, 'visible' | 'title'>) {
+/** Вміст вікна вибору часу. Окремо — для форм, де час вибирають у тому самому вікні. */
+export function TimePicker({ value, onConfirm, onClose }: Omit<Props, 'visible' | 'title'>) {
     const theme = useTheme();
     const [draft, setDraft] = useState(value);
 

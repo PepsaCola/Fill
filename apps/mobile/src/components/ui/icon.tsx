@@ -50,6 +50,7 @@ const ICONS = {
     sun: { ios: 'sun.max', android: 'wb_sunny', web: 'wb_sunny' },
     wave: { ios: 'hand.wave', android: 'waving_hand', web: 'waving_hand' },
     warning: { ios: 'exclamationmark.triangle', android: 'warning', web: 'warning' },
+    info: { ios: 'info.circle', android: 'info', web: 'info' },
     // Досягнення
     trophy: { ios: 'trophy.fill', android: 'emoji_events', web: 'emoji_events' },
     target: { ios: 'target', android: 'track_changes', web: 'track_changes' },
@@ -100,6 +101,7 @@ const FALLBACK: Record<IconName, string> = {
     sun: '☼',
     wave: '•',
     warning: '!',
+    info: 'i',
     trophy: '★',
     target: '◎',
     savings: '₴',

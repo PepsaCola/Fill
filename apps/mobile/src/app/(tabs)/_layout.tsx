@@ -95,6 +95,9 @@ export default function TabsLayout() {
             <TabTrigger name="tasks" href="/tasks" asChild>
                 <TabButton icon="tasks" activeIcon="tasksActive" label="Задачі" wide={wide} />
             </TabTrigger>
+            <TabTrigger name="calendar" href="/calendar" asChild>
+                <TabButton icon="calendar" activeIcon="calendar" label="Календар" wide={wide} />
+            </TabTrigger>
             <TabTrigger name="goals" href="/goals" asChild>
                 <TabButton icon="goals" activeIcon="goalsActive" label="Цілі" wide={wide} />
             </TabTrigger>
@@ -209,4 +212,4 @@ const styles = StyleSheet.create({
     spacer: {
         flex: 1,
     },
-});
+});

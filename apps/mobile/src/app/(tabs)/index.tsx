@@ -20,6 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AiError, type AiSettings, getProvider, isAiConfigured } from '@fill/ai';
 
 import { type ChatChanges, ChatListSheet } from '@/components/chat/chat-list-sheet';
+import { calendarLabel } from '@/components/calendar/calendar-options';
 import type { EventDecision } from '@/components/chat/event-card';
 import { ChatInput } from '@/components/chat/chat-input';
 import { MessageBubble } from '@/components/chat/message-bubble';
@@ -27,11 +28,15 @@ import { TypingIndicator } from '@/components/chat/typing-indicator';
 import { Icon } from '@/components/ui/icon';
 import { Fonts, MaxContentWidth, Spacing, WideBreakpoint } from '@/constants/theme';
 import { applyEventProposal } from '@/features/calendar/calendar-actions';
+import { loadDestination, proposalCalendar, saveDestination } from '@/features/calendar/event-destination';
 import {
     type EventAction,
-    type EventProposalStatus,
+    type EventProposal,
     proposalAction,
 } from '@/features/calendar/event-proposal';
+import type { CalendarId } from '@/features/calendar/event-store';
+import { type PhoneCalendar, listWritableCalendars } from '@/features/calendar/phone-event-store';
+import { getPhoneCalendarState } from '@/features/calendar/phone-events';
 import {
     type ChatSection,
     type ChatSummary,
@@ -92,6 +97,15 @@ function replyToMessages(reply: FillReply): ChatMessage[] {
     );
 }
 
+/** Календарі телефона, якщо їх показ увімкнено; інакше подію можна додати лише у Fill. */
+async function readCalendars(): Promise<PhoneCalendar[]> {
+    try {
+        return (await getPhoneCalendarState()) === 'on' ? await listWritableCalendars() : [];
+    } catch {
+        return [];
+    }
+}
+
 export default function ChatScreen() {
     const theme = useTheme();
     const { width } = useWindowDimensions();
@@ -104,6 +118,9 @@ export default function ChatScreen() {
     const [isThinking, setIsThinking] = useState(false);
     const [busyMessageId, setBusyMessageId] = useState<string | null>(null);
     const [aiSettings, setAiSettings] = useState<AiSettings | null>(null);
+    // Календарі телефона для картки нової події і той, куди додавали востаннє.
+    const [calendars, setCalendars] = useState<PhoneCalendar[]>([]);
+    const [destination, setDestination] = useState<CalendarId>(null);
     const listRef = useRef<FlatList<ChatMessage>>(null);
     const isDigestRunning = useRef(false);
     // Скільки останніх повідомлень показано; старіші дочитуються під час гортання вгору.
@@ -189,6 +206,12 @@ export default function ChatScreen() {
             loadAiSettings().then((settings) => {
                 if (active) setAiSettings(settings);
             });
+            // Доступ до календаря могли змінити в налаштуваннях, а останній вибір — на вкладці «Календар».
+            Promise.all([readCalendars(), loadDestination()]).then(([list, last]) => {
+                if (!active) return;
+                setCalendars(list);
+                setDestination(last);
+            });
             // Повернення з налаштувань: огляд могли щойно ввімкнути.
             if (isLoaded) void runDigestIfDue();
             return () => {
@@ -221,14 +244,20 @@ export default function ChatScreen() {
         }
     }
 
-    function setProposalStatus(messageId: string, status: EventProposalStatus) {
+    function updateProposal(messageId: string, changes: Partial<EventProposal>) {
         setMessages((prev) =>
             prev.map((m) =>
                 m.id === messageId && m.eventProposal
-                    ? { ...m, eventProposal: { ...m.eventProposal, status } }
+                    ? { ...m, eventProposal: { ...m.eventProposal, ...changes } }
                     : m,
             ),
         );
+    }
+
+    /** Запам'ятовуємо й назву: картка має показати, куди додано, навіть коли календаря вже не буде. */
+    function chosenCalendar(calendarId: CalendarId): EventProposal['calendar'] {
+        const calendar = calendars.find(({ id }) => id === calendarId);
+        return calendar ? { id: calendar.id, label: calendarLabel(calendar) } : null;
     }
 
     async function handleEventDecision(messageId: string, decision: EventDecision) {
@@ -236,14 +265,21 @@ export default function ChatScreen() {
         if (!proposal || proposal.status !== 'pending' || busyMessageId) return;
 
         if (decision === 'cancel') {
-            setProposalStatus(messageId, 'cancelled');
+            updateProposal(messageId, { status: 'cancelled' });
             return;
         }
 
         setBusyMessageId(messageId);
         try {
-            await applyEventProposal(proposal);
-            setProposalStatus(messageId, 'added');
+            const isNew = proposalAction(proposal) === 'create';
+            const calendarId = isNew ? proposalCalendar(proposal, calendars, destination) : null;
+            await applyEventProposal(proposal, calendarId);
+            updateProposal(messageId, { status: 'added', ...(isNew ? { calendar: chosenCalendar(calendarId) } : {}) });
+            // Наступну подію запропонуємо додати туди ж.
+            if (isNew && calendars.length > 0) {
+                setDestination(calendarId);
+                await saveDestination(calendarId).catch(() => {});
+            }
             successHaptic();
         } catch (error) {
             const reason = error instanceof Error ? error.message : 'Невідома помилка';
@@ -451,9 +487,14 @@ export default function ChatScreen() {
                                         message={item}
                                         busyMessageId={busyMessageId}
                                         onEventDecision={isThinking ? undefined : handleEventDecision}
+                                        calendars={calendars}
+                                        destination={destination}
+                                        onPickCalendar={(messageId, calendarId) =>
+                                            updateProposal(messageId, { calendar: chosenCalendar(calendarId) })
+                                        }
                                     />
                                 )}
-                                extraData={[busyMessageId, isThinking]}
+                                extraData={[busyMessageId, isThinking, calendars, destination]}
                                 contentContainerStyle={styles.listContent}
                                 keyboardShouldPersistTaps="handled"
                                 onScroll={handleScroll}

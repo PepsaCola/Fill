@@ -1,6 +1,7 @@
 import { addDatabaseChangeListener } from 'expo-sqlite';
 import { AppState } from 'react-native';
 
+import { syncEventReminders } from '@/features/calendar/event-reminders';
 import { SYNC_ENTITIES } from '@/features/db/sync-entities';
 import { refreshStreakReminder } from '@/features/goals/streak-reminder';
 import { refreshSubscriptionReminders } from '@/features/money/subscription-reminder';
@@ -45,6 +46,7 @@ export function startAutoSync(): () => void {
     // З іншого пристрою могли прийти нові нагадування, виконані цілі чи підписки.
     const stopReminders = subscribeToRemoteChanges(() => {
         syncTaskReminders().catch(() => {});
+        syncEventReminders().catch(() => {});
         refreshStreakReminder();
         refreshSubscriptionReminders();
     });

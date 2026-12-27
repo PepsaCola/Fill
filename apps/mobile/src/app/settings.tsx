@@ -206,7 +206,7 @@ export default function SettingsScreen() {
                 <SettingsSection
                     icon="shield"
                     title="Доступи"
-                    description="До яких даних телефона Fill може зазирати. Зміни діють одразу.">
+                    description="До яких даних Fill може зазирати. Зміни діють одразу.">
                     <AccessSection />
                 </SettingsSection>
 

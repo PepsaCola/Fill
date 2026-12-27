@@ -9,7 +9,7 @@ import { createSyncExchange, createSyncTracking, createSyncTriggers, dropSyncTri
 // Локальна база Fill: застосунок завжди працює з нею, навіть без інтернету.
 // Якщо людина ввімкнула синхронізацію, копія частини даних є і в її акаунті.
 const DATABASE_NAME = 'fill.db';
-const SCHEMA_VERSION = 19;
+const SCHEMA_VERSION = 21;
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
@@ -359,6 +359,39 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
                 ALTER TABLE savings_goals ADD COLUMN currency TEXT NOT NULL DEFAULT 'UAH';
             `);
         }
+        if (version < 20) {
+            // Власні події календаря. Теж раніше за кроки 16 і 17.
+            // Подія з часом має start_at і end_at (мс), подія на весь день — start_day і end_day (обидва входять).
+            // remind_minutes — за скільки хвилин до початку нагадати; NULL — не нагадувати.
+            await db.execAsync(`
+                CREATE TABLE events (
+                                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                        title TEXT NOT NULL,
+                                        start_at INTEGER,
+                                        end_at INTEGER,
+                                        start_day TEXT,
+                                        end_day TEXT,
+                                        location TEXT,
+                                        notes TEXT,
+                                        remind_minutes INTEGER,
+                                        created_at INTEGER NOT NULL,
+                                        CHECK (
+                                            (start_at IS NOT NULL AND end_at IS NOT NULL AND start_day IS NULL AND end_day IS NULL)
+                                            OR (start_at IS NULL AND end_at IS NULL AND start_day IS NOT NULL AND end_day IS NOT NULL)
+                                        )
+                );
+                CREATE INDEX events_start_at ON events (start_at);
+                CREATE INDEX events_start_day ON events (start_day);
+            `);
+        }
+        if (version < 21) {
+            // Повтор подій: частота, останній день (NULL — без кінця) і номери прибраних разів, JSON.
+            await db.execAsync(`
+                ALTER TABLE events ADD COLUMN repeat TEXT;
+                ALTER TABLE events ADD COLUMN repeat_until TEXT;
+                ALTER TABLE events ADD COLUMN repeat_skipped TEXT;
+            `);
+        }
         if (version < 16) {
             // Облік змін для синхронізації: спільні номери записів, час зміни й позначки видалення.
             await createSyncTracking(db, DEFAULT_CATEGORIES);
@@ -376,6 +409,10 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
                 await dropSyncTriggers(db, table);
                 await createSyncTriggers(db, table);
             }
+        }
+        if (version < 21) {
+            await dropSyncTriggers(db, 'events');
+            await createSyncTriggers(db, 'events');
         }
         await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     });

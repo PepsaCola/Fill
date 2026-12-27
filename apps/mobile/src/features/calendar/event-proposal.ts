@@ -1,6 +1,16 @@
 import type { ToolDefinition } from '@fill/ai';
 
+import { localDateKey } from '@/features/proactive/morning-settings';
+
 import type { CalendarEventRef } from './calendar-context';
+import {
+    type EventRepeat,
+    REPEAT_OPTIONS,
+    alignToRepeat,
+    describeEventRepeat,
+    isEventRepeat,
+    isRepeatEvery,
+} from './event-repeat';
 
 export type EventProposalStatus = 'pending' | 'added' | 'cancelled';
 export type EventAction = 'create' | 'update' | 'delete';
@@ -13,6 +23,9 @@ export type EventSnapshot = {
     allDay: boolean;
     location?: string;
 };
+
+/** Календар телефона, вибраний на картці; label — його назва для показу. */
+export type ProposalCalendar = { id: string; label: string };
 
 /**
  * Зміна календаря, яку пропонує Fill: нова подія, зміна чи видалення.
@@ -34,6 +47,13 @@ export type EventProposal = {
     allDay: boolean;
     location?: string;
     notes?: string;
+    /** Як повторюватиметься нова подія. */
+    repeat?: EventRepeat;
+    /**
+     * Куди додати нову подію: календар телефона або null — Fill. Без поля — туди, куди додавали востаннє.
+     * Це вибір людини на картці: ШІ назв календарів не бачить.
+     */
+    calendar?: ProposalCalendar | null;
     /** 'added' означає «виконано»: додано, змінено чи видалено залежно від action. */
     status: EventProposalStatus;
 };
@@ -64,6 +84,16 @@ export const PROPOSE_EVENT_TOOL: ToolDefinition = {
             },
             location: { type: 'string', description: 'Місце, якщо відоме.' },
             notes: { type: 'string', description: 'Нотатка до події, якщо є що додати.' },
+            repeat: {
+                type: 'string',
+                enum: REPEAT_OPTIONS.map((option) => option.value),
+                description:
+                    'Повтор, лише якщо користувач про нього просить: daily — щодня, weekdays — по буднях, weekly — щотижня в той самий день, biweekly — раз на два тижні, monthly — щомісяця того самого числа, yearly — щороку. Початок (start) — перший раз.',
+            },
+            repeat_until: {
+                type: 'string',
+                description: 'Останній день повтору, YYYY-MM-DD. Не вказуй, якщо подія повторюється без кінця.',
+            },
         },
         required: ['title', 'start'],
     },
@@ -72,7 +102,7 @@ export const PROPOSE_EVENT_TOOL: ToolDefinition = {
 export const PROPOSE_EVENT_UPDATE_TOOL: ToolDefinition = {
     name: 'propose_event_update',
     description:
-        'Пропонує змінити наявну подію з календаря: перенести, перейменувати, змінити місце чи нотатку. Користувач побачить картку «було → стане» і сам натисне «Змінити». Вказуй лише поля, які змінюються. Для повторюваної події змінюється лише цей один раз.',
+        'Пропонує змінити наявну подію з календаря: перенести, перейменувати, змінити місце чи нотатку. Користувач побачить картку «було → стане» і сам натисне «Змінити». Вказуй лише поля, які змінюються. Для повторюваної події змінюється лише цей один раз; сам повтор тут змінити не можна.',
     parameters: {
         type: 'object',
         properties: {
@@ -139,6 +169,16 @@ function optionalText(value: unknown, maxLength: number): string | undefined {
     return text || undefined;
 }
 
+/** Повтор від моделі: undefined — його немає, null — незрозумілий. */
+function parseRepeat(input: Record<string, unknown>, startMs: number): EventRepeat | null | undefined {
+    if (input.repeat === undefined || input.repeat === null || input.repeat === '') return undefined;
+    if (!isRepeatEvery(input.repeat)) return null;
+    if (!input.repeat_until) return { every: input.repeat, until: null };
+    const until = parseLocal(input.repeat_until)?.date;
+    if (!until || until.setHours(0, 0, 0, 0) < new Date(startMs).setHours(0, 0, 0, 0)) return null;
+    return { every: input.repeat, until: localDateKey(until) };
+}
+
 /** Перетворює параметри від моделі на пропозицію нової події. null, якщо дані непридатні. */
 export function parseEventProposal(input: Record<string, unknown>): EventProposal | null {
     const title = optionalText(input.title, 200);
@@ -156,12 +196,13 @@ export function parseEventProposal(input: Record<string, unknown>): EventProposa
         endMs = end && end.hasTime && end.date.getTime() > startMs ? end.date.getTime() : startMs + HOUR_MS;
     }
 
+    const repeat = parseRepeat(input, startMs);
+    if (repeat === null) return null;
+
     return {
         action: 'create',
         title,
-        startMs,
-        endMs,
-        allDay,
+        ...alignToRepeat({ startMs, endMs, allDay, repeat }),
         location: optionalText(input.location, 300),
         notes: optionalText(input.notes, 1000),
         status: 'pending',
@@ -245,6 +286,12 @@ export function eventDeleteProposal(event: CalendarEventRef): EventProposal {
     };
 }
 
+function isProposalCalendar(value: unknown): value is ProposalCalendar {
+    if (typeof value !== 'object' || value === null) return false;
+    const { id, label } = value as Record<string, unknown>;
+    return typeof id === 'string' && typeof label === 'string';
+}
+
 /** Перевірка пропозиції, прочитаної зі сховища. */
 export function isEventProposal(value: unknown): value is EventProposal {
     if (typeof value !== 'object' || value === null) return false;
@@ -260,6 +307,8 @@ export function isEventProposal(value: unknown): value is EventProposal {
         typeof p.startMs === 'number' &&
         typeof p.endMs === 'number' &&
         typeof p.allDay === 'boolean' &&
+        (p.repeat === undefined || isEventRepeat(p.repeat)) &&
+        (p.calendar === undefined || p.calendar === null || isProposalCalendar(p.calendar)) &&
         (p.status === 'pending' || p.status === 'added' || p.status === 'cancelled')
     );
 }
@@ -316,5 +365,6 @@ export function describeProposalForModel(proposal: EventProposal): string {
     const before = proposal.before
         ? ` (було: «${proposal.before.title}», ${formatEventWhen(proposal.before)})`
         : '';
-    return `[${KIND_FOR_MODEL[action]} «${proposal.title}», ${formatEventWhen(proposal)}${place}${before}. Статус: ${status}.]`;
+    const repeat = proposal.repeat ? `, повтор: ${describeEventRepeat(proposal.repeat, proposal.startMs)}` : '';
+    return `[${KIND_FOR_MODEL[action]} «${proposal.title}», ${formatEventWhen(proposal)}${repeat}${place}${before}. Статус: ${status}.]`;
 }
